@@ -1,0 +1,16 @@
+name: Inštalátor (Windows)
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: choco install innosetup -y --no-progress
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File build/Build-Installer.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: StudySender-Setup, path: build/installer/*.exe }

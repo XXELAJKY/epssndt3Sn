@@ -1,0 +1,238 @@
+'use strict';
+/* Odosielanie štúdií – klient. Všetok text z údajov sa vkladá cez textContent (bez innerHTML). © 2026 VIAIMAGIA.COM & Claude */
+const S = { user: null, state: null, access: [], timer: null };
+const KIND = { Epacs: 'ePACS', Mdex: 'mDEX', T3c: 'T3C' };
+
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked') e.checked = !!v;
+    else if (k === 'disabled') e.disabled = !!v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+const $ = s => document.querySelector(s);
+
+async function api(method, url, body, raw) {
+  const opt = { method, headers: { 'X-Requested-With': 'StudySender' }, credentials: 'same-origin' };
+  if (raw !== undefined) { opt.body = raw; }
+  else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch('/api' + url, opt);
+  if (r.status === 401 && url !== '/login') { S.user = null; render(); throw new Error('Prihlásenie vypršalo.'); }
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((data && data.chyba) || 'Chyba ' + r.status);
+  return data;
+}
+const act = async (p, okMsg) => { try { const r = await p; toast(okMsg || (r && r.sprava) || 'Hotovo.'); return r; } catch (e) { toast(e.message, true); return null; } };
+
+function toast(msg, err) {
+  const t = h('div', { class: 't' + (err ? ' e' : '') }, msg);
+  $('#toast').append(t); setTimeout(() => t.remove(), err ? 8000 : 4000);
+}
+function modal(title, body, buttons) {
+  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) bg.remove(); } });
+  const close = () => bg.remove();
+  const acts = h('div', { class: 'acts' }, buttons(close));
+  bg.append(h('div', { class: 'modal', role: 'dialog', 'aria-label': title }, h('div', { class: 'ch' }, title), h('div', { class: 'cb' }, body), acts));
+  document.body.append(bg); return close;
+}
+const fmtDate = d => !d ? '' : /^\d{8}$/.test(d) ? `${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}` : d;
+const fmtTime = t => t ? new Date(t).toLocaleString('sk-SK') : '';
+const pname = n => (n || '').replace(/\^/g, ' ').trim();
+const field = (label, input, cls) => h('label', { class: 'f ' + (cls || '') }, h('span', { class: 'lb' }, label), input);
+const inp = (v, p) => h('input', { class: 'in', value: v ?? '', ...(p || {}) });
+const sel = (opts, v, p) => { const s = h('select', { class: 'in', ...(p || {}) }, opts.map(o => h('option', { value: o[0] }, o[1]))); s.value = v; return s; };
+const card = (title, body, right) => h('section', { class: 'card' }, h('div', { class: 'ch' }, title, h('span', { class: 'grow', style: 'flex:1' }), right), h('div', { class: 'cb' }, body));
+const badge = (t, k) => h('span', { class: 'bd ' + k }, t);
+const jobBadge = s => badge(s, { 'Hotovo': 'ok', 'Chyba': 'err', 'Prebieha': 'info', 'Čaká': 'warn', 'Zrušené': 'off' }[s] || 'off');
+const toB64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+const readText = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsText(f, 'utf-8'); });
+
+// ---------- navigácia ----------
+const NAV = [
+  ['odoslat', 'Odosielanie', () => true],
+  ['fronta', 'Fronta prenosov', () => true],
+  ['ucastnici', 'Zoznam účastníkov', u => u.role === 'Admin'],
+  ['sluzby', 'Služby a zdroje', u => u.role === 'Admin'],
+  ['pouzivatelia', 'Používatelia', u => u.role === 'Admin'],
+  ['server', 'Server a SSL', u => u.role === 'Admin'],
+  ['notifikacie', 'Notifikácie', u => u.role === 'Admin'],
+  ['dennik', 'Denník', () => true],
+];
+const VIEWS = {};
+const route = () => (location.hash.slice(1) || 'odoslat');
+
+async function boot() {
+  try { S.state = await api('GET', '/state'); S.user = S.state.user; } catch { S.state = { setup: false }; }
+  if (S.user) { try { S.access = await api('GET', '/me/access'); } catch { S.access = []; } }
+  render();
+}
+window.addEventListener('hashchange', render);
+
+function render() {
+  clearInterval(S.timer);
+  const root = $('#app'); root.replaceChildren();
+  if (!S.user) return root.append(loginView());
+  const cur = route();
+  const items = NAV.filter(n => n[2](S.user));
+  const view = items.find(n => n[0] === cur) || items[0];
+  const main = h('main', {});
+  root.append(h('div', { class: 'shell' },
+    h('nav', { class: 'side' }, h('div', { class: 'brand' }, 'Odosielanie štúdií', h('small', {}, 'ePACS · mDEX · T3C')),
+      items.map(n => h('a', { class: 'nv' + (n[0] === view[0] ? ' on' : ''), href: '#' + n[0] }, n[1])),
+      h('div', { class: 'grow' }),
+      h('div', { class: 'foot' }, S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS'), h('div', { class: 'foot' }, 'Verzia 0.1.0 · © 2026 VIAIMAGIA.COM & Claude')),
+    h('div', {}, h('div', { class: 'top' }, h('h1', {}, view[1]), h('span', { style: 'flex:1' }),
+      h('span', { class: 'muted' }, `${S.user.display} · `, badge(S.user.role, 'info')),
+      h('button', { class: 'btn sm', onclick: changePassword }, 'Zmeniť heslo'),
+      h('button', { class: 'btn sm', onclick: async () => { await api('POST', '/logout'); S.user = null; render(); } }, 'Odhlásiť')), main)));
+  Promise.resolve().then(() => VIEWS[view[0]](main)).catch(e => toast(e.message, true));
+}
+
+function loginView() {
+  const setup = S.state.setup;
+  const u = inp('', { autocomplete: 'username', autofocus: true }), p = inp('', { type: 'password', autocomplete: setup ? 'new-password' : 'current-password' });
+  const err = h('div', { class: 'err' });
+  const go = async () => {
+    err.textContent = '';
+    try {
+      if (setup) await api('POST', '/setup', { username: u.value, display: u.value, password: p.value });
+      const r = await api('POST', '/login', { username: u.value, password: p.value });
+      S.user = r.user; S.state = await api('GET', '/state'); S.access = await api('GET', '/me/access'); location.hash = ''; render();
+    } catch (e) { err.textContent = e.message; }
+  };
+  p.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  return h('div', { class: 'login' }, card(setup ? 'Prvé spustenie – vytvorenie správcu' : 'Prihlásenie',
+    [setup && h('div', { class: 'muted' }, 'Zadajte meno a heslo prvého správcu (heslo aspoň 10 znakov).'),
+      field('Používateľské meno', u), field('Heslo', p), err, h('button', { class: 'btn pri', onclick: go }, setup ? 'Vytvoriť a prihlásiť' : 'Prihlásiť')]));
+}
+
+function changePassword() {
+  const o = inp('', { type: 'password' }), n = inp('', { type: 'password' });
+  modal('Zmena hesla', [field('Súčasné heslo', o), field('Nové heslo (aspoň 10 znakov)', n)], close => [
+    h('button', { class: 'btn', onclick: close }, 'Zrušiť'),
+    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/password', { old: o.value, new: n.value }))) close(); } }, 'Zmeniť')]);
+}
+
+// ---------- odosielanie ----------
+VIEWS.odoslat = main => {
+  if (!S.access.length) return main.append(card('Nemáte pridelený prístup', h('div', { class: 'muted' }, 'Správca vám zatiaľ nepridelil žiadny zdroj a službu. Obráťte sa na správcu.')));
+  const q = S.sender ||= { kind: null, inst: null, pacs: null, picked: new Set(), rcp: null, filter: 'all', studies: [] };
+  const kinds = [...new Set(S.access.map(a => a.kind))];
+  if (!kinds.includes(q.kind)) q.kind = kinds[0];
+  const insts = [...new Map(S.access.filter(a => a.kind === q.kind).map(a => [a.instanceId, a.instance]))];
+  if (!insts.some(i => i[0] === q.inst)) { q.inst = insts[0][0]; q.rcp = null; }
+  const pacsList = S.access.filter(a => a.instanceId === q.inst);
+  if (!pacsList.some(a => a.pacsId === q.pacs)) q.pacs = pacsList[0].pacsId;
+
+  main.append(h('div', { class: 'tabs' }, kinds.map(k => h('div', { class: 'tab' + (k === q.kind ? ' on' : ''), 'data-k': k, onclick: () => { q.kind = k; q.picked.clear(); q.rcp = null; render(); } }, KIND[k]))));
+
+  const instSel = sel(insts.map(i => [i[0], i[1]]), q.inst, { onchange: e => { q.inst = +e.target.value; q.rcp = null; render(); } });
+  const pacsSel = sel(pacsList.map(a => [a.pacsId, a.pacs]), q.pacs, { onchange: e => { q.pacs = +e.target.value; q.studies = []; q.picked.clear(); render(); } });
+  main.append(card('Služba a zdroj', h('div', { class: 'row' }, field('Služba', instSel), field('Zdroj (PACS)', pacsSel))));
+
+  // štúdie
+  const f = { name: inp('', { placeholder: 'napr. Novák*' }), id: inp(''), from: inp('', { type: 'date' }), to: inp('', { type: 'date' }), mod: inp('', { placeholder: 'CT, MR…' }), acc: inp('') };
+  const tbl = h('div', { class: 'tw' });
+  const info = h('span', { class: 'muted' });
+  const drawStudies = () => {
+    tbl.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['', 'Pacient', 'ID', 'Dátum', 'Popis', 'Mod.', 'Objekty'].map(t => h('th', {}, t)))),
+      h('tbody', {}, q.studies.map(s => h('tr', { class: q.picked.has(s.studyUid) ? 'sel' : '' },
+        h('td', {}, h('input', { type: 'checkbox', checked: q.picked.has(s.studyUid), 'aria-label': 'Vybrať štúdium', onchange: e => { e.target.checked ? q.picked.add(s.studyUid) : q.picked.delete(s.studyUid); drawStudies(); drawSend(); } })),
+        h('td', {}, pname(s.patientName)), h('td', { class: 'mono' }, s.patientId), h('td', {}, fmtDate(s.studyDate)), h('td', {}, s.description), h('td', {}, s.modalities), h('td', {}, s.instances || ''))))));
+    info.textContent = q.studies.length ? `Nájdených štúdií: ${q.studies.length}, vybraných: ${q.picked.size}` : '';
+  };
+  const search = async () => {
+    q.picked.clear(); info.textContent = 'Hľadám…';
+    try { q.studies = await api('POST', '/studies/search', { pacsId: q.pacs, patientName: f.name.value, patientId: f.id.value, dateFrom: f.from.value, dateTo: f.to.value, modality: f.mod.value, accession: f.acc.value }); if (!q.studies.length) info.textContent = 'Nič sa nenašlo.'; else drawStudies(); }
+    catch (e) { info.textContent = ''; toast(e.message, true); q.studies = []; }
+    drawStudies(); drawSend();
+  };
+  main.append(card('Hľadanie štúdií', [h('div', { class: 'row' }, field('Meno pacienta', f.name), field('ID pacienta', f.id), field('Od', f.from, 's'), field('Do', f.to, 's'), field('Modalita', f.mod, 's'), field('Accession', f.acc, 's'),
+    h('button', { class: 'btn pri', onclick: search }, 'Hľadať')), info, tbl]));
+
+  // príjemca
+  const rq = inp('', { placeholder: 'Hľadať od 2 znakov: názov, skratka, mesto alebo AE' });
+  const list = h('div', { class: 'tw' });
+  const pills = h('div', { class: 'pills' });
+  const loadRcp = async () => {
+    try {
+      const r = await api('GET', `/recipients?instance=${q.inst}&q=${encodeURIComponent(rq.value)}&filter=${q.filter}`);
+      list.replaceChildren(r.rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['', 'Názov', 'Mesto', 'AE'].map(t => h('th', {}, t)))),
+        h('tbody', {}, r.rows.map(x => h('tr', { class: q.rcp?.ae === x.ae ? 'sel' : '', style: 'cursor:pointer', onclick: () => { q.rcp = x; loadRcp(); drawSend(); } },
+          h('td', {}, h('button', { class: 'star' + (x.favorite ? ' on' : ''), 'aria-label': 'Obľúbený', onclick: async e => { e.stopPropagation(); await api('POST', '/recipients/favorite', { instance: q.inst, ae: x.ae }); loadRcp(); } }, '★')),
+          h('td', {}, x.name), h('td', {}, x.city), h('td', { class: 'mono' }, x.ae))))) : h('div', { class: 'muted', style: 'padding:12px' }, q.filter === 'all' && rq.value.trim().length < 2 ? 'Zadajte aspoň 2 znaky.' : 'Nenašiel sa žiadny príjemca.'));
+      if (r.truncated) list.append(h('div', { class: 'muted', style: 'padding:8px 12px' }, `Zobrazených prvých 200 z ${r.total}. Spresnite hľadanie.`));
+    } catch (e) { toast(e.message, true); }
+  };
+  const drawPills = () => pills.replaceChildren(...[['all', 'Všetci'], ['fav', 'Obľúbení'], ['recent', 'Naposledy']].map(([k, t]) => h('span', { class: 'pill' + (q.filter === k ? ' on' : ''), onclick: () => { q.filter = k; drawPills(); loadRcp(); } }, t)));
+  let tm; rq.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(loadRcp, 250); });
+  drawPills();
+  main.append(card('Príjemca', [rq, pills, list]));
+
+  const send = h('div', {});
+  const drawSend = () => {
+    const n = q.picked.size, ok = n > 0 && q.rcp;
+    send.replaceChildren(h('div', { class: 'sentence' }, ok ? `Odoslať ${n} ${n === 1 ? 'štúdium' : n < 5 ? 'štúdie' : 'štúdií'} príjemcovi ${q.rcp.name} (${q.rcp.ae}) cez ${insts.find(i => i[0] === q.inst)[1]}.` : 'Vyberte štúdie a príjemcu.'),
+      h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn pri', disabled: !ok, onclick: confirmSend }, 'Odoslať…')));
+  };
+  const confirmSend = () => {
+    const cb = h('input', { type: 'checkbox', id: 'cf' });
+    const rows = [['Služba', insts.find(i => i[0] === q.inst)[1]], ['Zdroj', pacsList.find(a => a.pacsId === q.pacs).pacs], ['Príjemca', q.rcp.name], ['AE Title', q.rcp.ae], ['Mesto', q.rcp.city || '–'], ['Počet štúdií', q.picked.size]];
+    modal('Potvrdenie odoslania', [h('div', { class: 'kv' }, rows.map(([k, v]) => [h('span', { class: 'muted' }, k), h('b', {}, v)])),
+      h('label', { style: 'display:flex;gap:8px;align-items:flex-start' }, cb, h('span', {}, 'Overil(a) som príjemcu – názov, mesto a AE Title zodpovedajú zamýšľanému adresátovi.'))], close => {
+      const go = h('button', { class: 'btn pri', disabled: true, onclick: async () => {
+        const r = await act(api('POST', '/send', { pacsId: q.pacs, instanceId: q.inst, recipientAe: q.rcp.ae, studyUids: [...q.picked], confirmed: true }));
+        if (r) { close(); q.picked.clear(); drawStudies(); drawSend(); loadJobs(); }
+      } }, 'Odoslať');
+      cb.addEventListener('change', () => { go.disabled = !cb.checked; });
+      return [h('button', { class: 'btn', onclick: close }, 'Zrušiť'), go];
+    });
+  };
+  main.append(h('section', { class: 'card' }, h('div', { class: 'cb' }, send)));
+
+  const jobsBox = h('div', { class: 'tw' });
+  const loadJobs = async () => { try { jobsBox.replaceChildren(jobsTable(await api('GET', '/jobs'), loadJobs, 8)); } catch { } };
+  main.append(card('Posledné prenosy', jobsBox, h('a', { href: '#fronta', class: 'btn sm' }, 'Celá fronta')));
+  drawStudies(); drawSend(); loadJobs(); S.timer = setInterval(loadJobs, 3000);
+};
+
+function jobsTable(rows, reload, limit) {
+  rows = limit ? rows.slice(0, limit) : rows;
+  if (!rows.length) return h('div', { class: 'muted', style: 'padding:12px' }, 'Zatiaľ žiadne prenosy.');
+  return h('table', {}, h('thead', {}, h('tr', {}, ['Čas', 'Používateľ', 'Služba', 'Zdroj', 'Príjemca', 'Stav', 'Priebeh', 'Správa', ''].map(t => h('th', {}, t)))),
+    h('tbody', {}, rows.map(j => h('tr', {}, h('td', {}, fmtTime(j.created)), h('td', {}, j.user), h('td', {}, j.instance), h('td', {}, j.pacs), h('td', { class: 'mono' }, j.recipientAe), h('td', {}, jobBadge(j.status)),
+      h('td', {}, j.total ? h('div', { class: 'prog', title: `${j.sent}/${j.total}` }, h('i', { style: `width:${Math.round(100 * j.sent / j.total)}%` })) : ''),
+      h('td', {}, j.message), h('td', {}, (j.status === 'Čaká' || j.status === 'Prebieha') && h('button', { class: 'btn sm dng', onclick: async () => { await act(api('POST', `/jobs/${j.id}/cancel`)); reload(); } }, 'Zrušiť'))))));
+}
+
+VIEWS.fronta = main => {
+  const box = h('div', { class: 'tw', style: 'max-height:none' });
+  const load = async () => { try { box.replaceChildren(jobsTable(await api('GET', '/jobs'), load)); } catch { } };
+  main.append(card(S.user.role === 'Admin' ? 'Všetky prenosy' : 'Vaše prenosy', box)); load(); S.timer = setInterval(load, 3000);
+};
+
+VIEWS.dennik = main => {
+  const full = ['Admin', 'Marketing'].includes(S.user.role);
+  const who = inp('', { placeholder: 'používateľ' }), action = inp('', { placeholder: 'akcia, napr. odoslanie' });
+  const box = h('div', { class: 'tw', style: 'max-height:none' });
+  const load = async () => {
+    try {
+      const rows = await api('GET', `/journal?who=${encodeURIComponent(who.value)}&action=${encodeURIComponent(action.value)}`);
+      box.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['Čas', 'Používateľ', 'Akcia', 'Služba', 'Detail'].map(t => h('th', {}, t)))),
+        h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, fmtTime(r.time)), h('td', {}, r.user), h('td', {}, r.action), h('td', {}, r.instance), h('td', {}, r.detail))))));
+    } catch (e) { toast(e.message, true); }
+  };
+  main.append(card(full ? 'Celý denník' : 'Vaše záznamy', [h('div', { class: 'row' }, full && field('Používateľ', who), field('Akcia', action), h('button', { class: 'btn', onclick: load }, 'Filtrovať'),
+    full && h('a', { class: 'btn', href: '/api/journal.csv' }, 'Export CSV')), h('div', { class: 'muted' }, 'V denníku nie sú mená ani údaje pacientov.'), box]));
+  load();
+};
+document.addEventListener('DOMContentLoaded', () => { });
+boot();
