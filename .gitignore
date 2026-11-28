@@ -1,0 +1,11 @@
+bin/
+obj/
+build/publish/
+build/installer/
+*.db
+*.db-wal
+*.db-shm
+*.pfx
+*.p12
+settings.json
+getae*.xml

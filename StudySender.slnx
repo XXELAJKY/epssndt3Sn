@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StudySender.Core/StudySender.Core.csproj" />
+    <Project Path="src/StudySender.Host/StudySender.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StudySender.Core.Tests/StudySender.Core.Tests.csproj" />
+  </Folder>
+</Solution>
