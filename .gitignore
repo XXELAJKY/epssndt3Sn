@@ -9,3 +9,4 @@ build/installer/
 *.p12
 settings.json
 getae*.xml
+.identifiers.local

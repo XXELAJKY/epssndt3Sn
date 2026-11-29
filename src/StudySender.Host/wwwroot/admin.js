@@ -168,7 +168,13 @@ function userDialog(u, access, pacs, insts) {
 VIEWS.server = async main => {
   const s = await api('GET', '/admin/server');
   const port = inp(s.port, { type: 'number' });
-  main.append(card('Server', [h('div', { class: 'row' }, field('Port (HTTPS)', port, 's'), h('button', { class: 'btn', onclick: () => act(api('PUT', '/admin/server/port', { port: +port.value })) }, 'Uložiť port'),
+  const fwBox = h('input', { type: 'checkbox', checked: s.firewall }), fw = h('label', {}, fwBox, ' Spravovať pravidlo firewallu (pri zmene portu sa prepíše samo)');
+  main.append(card('Server', [h('div', { class: 'row' }, field('Port (HTTPS)', port, 's'), fw, h('button', { class: 'btn', onclick: async () => {
+      const np = +port.value, r = await act(api('PUT', '/admin/server/port', { port: np, manageFirewall: fwBox.checked }));
+      if (r && confirm(`Port bol uložený. Reštartovať službu teraz? Po reštarte bude web na novom porte ${np}.`)) {
+        await act(api('POST', '/admin/server/restart'));
+        setTimeout(() => { location.href = `${location.protocol}//${location.hostname}:${np}/`; }, 7000);
+      } } }, 'Uložiť port'),
     h('button', { class: 'btn dng', onclick: async () => { if (confirm('Reštartovať službu? Prebiehajúce prenosy sa obnovia po štarte.')) await act(api('POST', '/admin/server/restart')); } }, 'Reštartovať službu')),
     h('div', { class: 'muted' }, 'Zmena portu a prvé zapnutie HTTPS sa prejavia po reštarte. Výmena certifikátu platí ihneď.')]));
 
@@ -194,20 +200,31 @@ VIEWS.server = async main => {
     s.trusted.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Subjekt', 'Platí do', ''].map(t => h('th', {}, t)))), h('tbody', {}, s.trusted.map(t => h('tr', {}, h('td', {}, t.subject), h('td', {}, fmtTime(t.notAfter)),
       h('td', {}, h('button', { class: 'btn sm dng', onclick: async () => { await act(api('DELETE', `/admin/server/trust/${t.thumbprint}`)); render(); } }, 'Odstrániť')))))) : h('div', { class: 'muted' }, 'Žiadne nahrané autority.'),
     h('div', { class: 'row' }, field('Pridať certifikát CA', ca), h('button', { class: 'btn', onclick: async () => { if (!ca.files[0]) return toast('Vyberte súbor.', true); if (await act(api('POST', '/admin/server/trust', { fileName: ca.files[0].name, dataBase64: await toB64(ca.files[0]) }))) render(); } }, 'Pridať'))]));
+  VIEWS_LOG(main);
 };
+
+function VIEWS_LOG(main) {
+  const pre = h('pre', { class: 'mono', style: 'max-height:360px;overflow:auto;white-space:pre-wrap;font-size:12px' }, 'Načítavam…');
+  const load = async () => { const r = await api('GET', '/admin/log?lines=300'); pre.textContent = r.text || '(log je zatiaľ prázdny)'; pre.scrollTop = pre.scrollHeight; };
+  main.append(card('Log služby', [h('div', { class: 'muted' }, 'Posledné záznamy (štarty, prihlásenia, prenosy, chyby). Neobsahuje údaje o pacientoch.'), pre,
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: load }, 'Obnoviť'), h('a', { class: 'btn', href: '/api/admin/log/download' }, 'Stiahnuť celý log'))]));
+  load().catch(() => { pre.textContent = 'Log sa nepodarilo načítať.'; });
+}
 
 // ---------- notifikácie ----------
 VIEWS.notifikacie = async main => {
   const r = await api('GET', '/admin/smtp'), S0 = r.s;
   const f = { en: h('input', { type: 'checkbox', checked: S0.enabled }), host: inp(S0.host), port: inp(S0.port, { type: 'number' }), sec: sel([[1, 'STARTTLS'], [2, 'SSL/TLS'], [0, 'Bez šifrovania']], S0.security),
-    skip: h('input', { type: 'checkbox', checked: S0.skipCertificateCheck }), user: inp(S0.username, { autocomplete: 'off' }), pw: inp('', { type: 'password', autocomplete: 'new-password', placeholder: r.hasPassword ? '(uložené – ponechať)' : '' }),
+    skip: h('input', { type: 'checkbox', checked: S0.skipCertificateCheck }), legacy: h('input', { type: 'checkbox', checked: S0.legacyTls }), nm: h('input', { type: 'checkbox', checked: S0.allowNameMismatch }), user: inp(S0.username, { autocomplete: 'off' }), pw: inp('', { type: 'password', autocomplete: 'new-password', placeholder: r.hasPassword ? '(uložené – ponechať)' : '' }),
     from: inp(S0.fromAddress, { placeholder: 'studie@nemocnica.example' }), fname: inp(S0.fromName), to: h('textarea', { class: 'in', placeholder: 'jedna adresa na riadok' }),
     e1: h('input', { type: 'checkbox', checked: S0.onTransferError }), e2: h('input', { type: 'checkbox', checked: S0.onSyncFailure }), e3: h('input', { type: 'checkbox', checked: S0.onCertExpiring }), e4: h('input', { type: 'checkbox', checked: S0.onTransferOk }) };
   f.to.value = S0.recipients.join('\n');
-  const collect = () => ({ enabled: f.en.checked, host: f.host.value, port: +f.port.value, security: +f.sec.value, skipCertificateCheck: f.skip.checked, username: f.user.value, password: f.pw.value, fromAddress: f.from.value, fromName: f.fname.value,
+  const collect = () => ({ enabled: f.en.checked, host: f.host.value, port: +f.port.value, security: +f.sec.value, skipCertificateCheck: f.skip.checked, legacyTls: f.legacy.checked, allowNameMismatch: f.nm.checked, username: f.user.value, password: f.pw.value, fromAddress: f.from.value, fromName: f.fname.value,
     recipients: f.to.value.split('\n').map(x => x.trim()).filter(Boolean), onTransferError: f.e1.checked, onSyncFailure: f.e2.checked, onCertExpiring: f.e3.checked, onTransferOk: f.e4.checked });
   main.append(card('SMTP server', [h('label', {}, f.en, ' Posielať e-mailové notifikácie'), h('div', { class: 'row' }, field('Server', f.host), field('Port', f.port, 's'), field('Zabezpečenie', f.sec)),
     h('label', {}, f.skip, ' Neoverovať certifikát servera (nezabezpečené; radšej nahrajte CA v „Server a SSL“)'),
+    h('label', {}, f.legacy, ' Režim pre staršie servery: povoliť TLS 1.0 a 1.1 (Windows ich musí tiež dovoliť)'),
+    h('label', {}, f.nm, ' Prijať certifikát bez názvu servera (staré interné certifikáty), ak ho podpísala nahraná CA'),
     h('div', { class: 'row' }, field('Používateľ', f.user), field('Heslo', f.pw)), h('div', { class: 'row' }, field('Adresa odosielateľa', f.from), field('Meno odosielateľa', f.fname))]));
   main.append(card('Udalosti a príjemcovia', [h('div', { class: 'row' }, ...[[f.e1, 'Chyba prenosu'], [f.e2, 'Zlyhanie synchronizácie zoznamu'], [f.e3, 'Blížiaca sa expirácia certifikátu'], [f.e4, 'Úspešný prenos']].map(([c, t]) => h('label', {}, c, ' ' + t))),
     field('Príjemcovia notifikácií', f.to), h('div', { class: 'muted' }, 'Správy neobsahujú údaje o pacientoch.'),

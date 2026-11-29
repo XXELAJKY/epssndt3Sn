@@ -41,6 +41,9 @@ public static partial class Api
     {
         var api = app.MapGroup("/api");
         var cfg = core.Config;
+        var gate = app.Services.GetRequiredService<SetupGate>();
+        var flog = app.Services.GetRequiredService<FileLoggerProvider>();
+        var log = app.Logger;
 
         // ---------- prihlásenie ----------
         api.MapGet("/state", (HttpContext c) =>
@@ -49,11 +52,20 @@ public static partial class Api
             return Results.Json(new { setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
         });
 
-        api.MapPost("/setup", (SetupDto d) =>
+        api.MapPost("/setup", (HttpContext c, SetupDto d) =>
         {
             if (cfg.AnyAdmin()) return Err("Správca už existuje.", 409);
+            var key = "setup|" + c.Connection.RemoteIpAddress;
+            var list = Failures.GetOrAdd(key, _ => []);
+            lock (list) { list.RemoveAll(t => DateTimeOffset.Now - t > TimeSpan.FromMinutes(10)); if (list.Count >= 5) return Err("Príliš veľa neúspešných pokusov. Skúste to o niekoľko minút.", 429); }
+            if (!gate.Verify(d.Code))
+            {
+                lock (list) list.Add(DateTimeOffset.Now);
+                log.LogWarning("Prvé nastavenie: nesprávny kód z adresy {Ip}", c.Connection.RemoteIpAddress);
+                return Err("Nesprávny kód. Kód nájdete v súbore setup-code.txt v priečinku s údajmi služby na serveri.", 403);
+            }
             var r = cfg.SaveUser(new AppUser(0, d.Username ?? "", d.Display ?? "Správca", Roles.Admin, "local", true, null), d.Password);
-            if (r.Ok) cfg.Audit(d.Username ?? "", "prvé-nastavenie", null, "Vytvorený prvý správca.");
+            if (r.Ok) { gate.Done(); cfg.Audit(d.Username ?? "", "prvé-nastavenie", null, "Vytvorený prvý správca."); log.LogInformation("Prvý správca bol vytvorený."); }
             return Op(r);
         });
 
@@ -65,6 +77,7 @@ public static partial class Api
 
             var user = cfg.VerifyLocal(d.Username ?? "", d.Password ?? "");
             string? ldapError = null;
+            if (user is null) log.LogInformation("Prihlásenie: neúspešný pokus používateľa {User} z adresy {Ip}", Regex.Replace(d.Username ?? "", "[^\\p{L}\\p{N}._@\\\\-]", "?"), c.Connection.RemoteIpAddress);
             if (user is null)
             {
                 var ldap = cfg.GetSetting<LdapSettings>("ldap");
@@ -216,12 +229,12 @@ public static partial class Api
             return Results.File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv; charset=utf-8", "dennik.csv");
         });
 
-        MapAdmin(admin, core);
+        MapAdmin(admin, core, flog, log);
     }
 
     private static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
 
-    private static void MapAdmin(RouteGroupBuilder admin, AppCore core)
+    private static void MapAdmin(RouteGroupBuilder admin, AppCore core, FileLoggerProvider flog, ILogger log)
     {
         var cfg = core.Config;
         string Who(HttpContext c) => c.User.Identity?.Name ?? "?";
@@ -365,16 +378,34 @@ public static partial class Api
             var cur = core.Cert.Current;
             return Results.Json(new
             {
-                port = cfg.GetSetting<ServerSettings>("server").Port is var p and > 0 ? p : conf.GetValue("Server:Port", 8449), https = cur is not null, cert = cur is null ? null : CertTools.Info(cur),
+                port = cfg.GetSetting<ServerSettings>("server").Port is var p and > 0 ? p : conf.GetValue("Server:Port", 8449),
+                firewall = cfg.GetSetting<ServerSettings>("server").ManageFirewall ?? conf.GetValue<bool?>("Server:Firewall") ?? (OperatingSystem.IsWindows() && Firewall.Exists()), https = cur is not null, cert = cur is null ? null : CertTools.Info(cur),
                 pendingCsr = File.Exists(core.Paths.PendingKey), trusted = core.Trust.List(), os = OperatingSystem.IsWindows() ? "windows" : "iné",
             });
         });
         admin.MapPut("/server/port", (HttpContext c, ServerSettings s) =>
         {
             if (!AeRules.IsValidPort(s.Port)) return Err("Port musí byť v rozsahu 1–65535.");
+            var general = cfg.GetSetting<GeneralSettings>("general");
+            if (s.Port == general.MoveScpPort) return Err("Port webu nesmie byť rovnaký ako port SCP pre C-MOVE.");
             cfg.SetSetting("server", s); cfg.Audit(Who(c), "port-zmenený", null, s.Port.ToString());
-            return Ok("Port uložený. Prejaví sa po reštarte služby.");
+            log.LogInformation("Port webu zmenený na {Port} (používateľ {User})", s.Port, Who(c));
+            // Pravidlo firewallu sa prepíše hneď, aby bolo nový port dostupný po reštarte.
+            var msg = "Port uložený. Prejaví sa po reštarte služby.";
+            if (s.ManageFirewall == true && OperatingSystem.IsWindows())
+            {
+                var fw = Firewall.Ensure(Firewall.WebRule, s.Port);
+                if (general.MoveScpPort > 0) Firewall.Ensure(Firewall.ScpRule, general.MoveScpPort);
+                log.LogInformation("Firewall: {Msg}", fw.Message);
+                msg += fw.Ok ? " Pravidlo firewallu bolo prepísané na nový port." : " " + fw.Message;
+            }
+            else if (s.ManageFirewall == false && OperatingSystem.IsWindows()) { Firewall.Ensure(Firewall.WebRule, 0); Firewall.Ensure(Firewall.ScpRule, 0); msg += " Pravidlo firewallu bolo odstránené."; }
+            return Ok(msg);
         });
+        admin.MapGet("/log", (int? lines) => Results.Json(new { text = flog.Tail(Math.Clamp(lines ?? 300, 10, 2000)) }));
+        admin.MapGet("/log/download", () => System.IO.File.Exists(flog.File_)
+            ? Results.File(new FileStream(flog.File_, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite), "text/plain; charset=utf-8", "studysender-app.log")
+            : Err("Log zatiaľ neexistuje.", 404));
         admin.MapPost("/server/cert/pfx", (HttpContext c, PfxDto d) =>
         {
             byte[] data; try { data = Convert.FromBase64String(d.DataBase64 ?? ""); } catch (FormatException) { return Err("Súbor sa nepodarilo načítať."); }
@@ -437,7 +468,7 @@ public static partial class Api
     }
 }
 
-public sealed record SetupDto(string? Username, string? Display, string? Password);
+public sealed record SetupDto(string? Username, string? Display, string? Password, string? Code);
 public sealed record LoginDto(string? Username, string? Password);
 public sealed record PasswordDto(string? Old, string? New);
 public sealed record StudySearchDto(int PacsId, string? PatientName, string? PatientId, string? DateFrom, string? DateTo, string? Modality, string? Accession);

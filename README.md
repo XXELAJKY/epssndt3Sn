@@ -31,7 +31,14 @@ Beží na Windows Server ako Windows služba s vlastným webovým serverom (Kest
 ### Grafický inštalátor
 Sprievodca v slovenčine s vlastnou grafikou: úvodná stránka, informácie pred inštaláciou, výber priečinka, nastavenie servera (port, DNS názov, priečinok s údajmi), SSL certifikát, súhrn pred inštaláciou a na konci voľba „Otvoriť administráciu v prehliadači“. Kontroluje 64-bitový Windows a obsadenosť portu, pri aktualizácii zachová nastavenia a databázu, vytvorí odkazy v ponuke Štart, pri odinštalovaní sa spýta, či zmazať aj údaje.
 
-Tiché nasadenie: `StudySender-Setup-0.1.0.exe /VERYSILENT /PORT=8449 /HOSTNAME=server.example /CERTMODE=selfsigned` (ďalej `/DATADIR=`, `/CERTMODE=pfx /PFXFILE= /PFXPASSWORD=`, `/CERTMODE=none`).
+Tiché nasadenie: `StudySender-Setup-0.1.0.exe /VERYSILENT /PORT=8449 /HOSTNAME=server.example /CERTMODE=selfsigned` (ďalej `/DATADIR=`, `/CERTMODE=pfx /PFXFILE= /PFXPASSWORD=`, `/CERTMODE=none`, `/ADMINUSER= /ADMINPASSWORD=` na vytvorenie prvého správcu; heslo na príkazovom riadku sa môže objaviť v histórii, pri ručnom nasadení radšej použite kód).
+
+## Prvý správca, log, firewall, staršie SMTP (0.4.0)
+- **Prvý správca.** Kým nie je žiadny správca, služba vytvorí jednorazový kód v súbore `setup-code.txt` v priečinku s údajmi (prístup len SYSTEM a správcovia servera). Bez kódu sa správca vytvoriť nedá. Inštalátor môže správcu vytvoriť aj sám (voliteľná stránka „Prvý správca“).
+- **Log.** `<dáta>\logs\app.log`, rotácia 5 MB × 5, zobrazenie a stiahnutie v administrácii (Server a SSL). Bez údajov o pacientoch.
+- **Firewall.** Ak je zapnutá voľba „Spravovať pravidlo firewallu“, pravidlo `StudySender` sa pri každom štarte a pri zmene portu v administrácii prepíše na aktuálny port (rovnako port SCP pre C-MOVE).
+- **Staršie SMTP servery.** V Notifikáciách: režim TLS 1.0/1.1 (ak ho Windows dovoľuje), prijatie certifikátu bez názvu servera, nahratá interná CA. SSL certifikát webu je samostatná vec (Server a SSL).
+- **Kontrola identifikátorov.** `build/Install-Hooks.cmd` nainštaluje pre-commit hook (`build/check-identifiers.sh`): blokuje rodné čísla, IP mimo dokumentačných rozsahov, e-maily mimo `example` a výrazy z vášho súboru `.identifiers.local` (mimo repozitára). V CI beží aj so secretom `IDENTIFIER_DENYLIST`.
 
 ## Dôležité
 - Do repozitára nepatria reálne údaje pacientov ani reálne názvy zariadení; všetky ukážky a testy sú vymyslené.

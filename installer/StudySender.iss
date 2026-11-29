@@ -77,7 +77,7 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 
 [Code]
 var
-  PageServer, PagePfxPwd: TInputQueryWizardPage;
+  PageServer, PagePfxPwd, PageAdmin: TInputQueryWizardPage;
   PageCertMode, PageOptions: TInputOptionWizardPage;
   PagePfxFile: TInputFileWizardPage;
   Upgrade: Boolean;
@@ -175,6 +175,16 @@ begin
   PageOptions.Add('Prepísať existujúce nastavenia servera (settings.json)');
   PageOptions.Values[0] := True;
   PageOptions.Values[1] := False;
+
+  PageAdmin := CreateInputQueryPage(PageOptions.ID, 'Prvý správca',
+    'Účet správcu webovej služby (voliteľné)',
+    'Vyplňte, ak chcete správcu vytvoriť hneď. Ak polia necháte prázdne, pri prvom otvorení webu zadáte kód zo súboru setup-code.txt v priečinku s údajmi (nájdete ho len na serveri).');
+  PageAdmin.Add('Meno správcu:', False);
+  PageAdmin.Add('Heslo (aspoň 10 znakov):', True);
+  PageAdmin.Add('Heslo znova:', True);
+  PageAdmin.Values[0] := ExpandConstant('{param:ADMINUSER|}');
+  PageAdmin.Values[1] := ExpandConstant('{param:ADMINPASSWORD|}');
+  PageAdmin.Values[2] := PageAdmin.Values[1];
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -182,6 +192,7 @@ begin
   Result := False;
   if (PageID = PagePfxFile.ID) or (PageID = PagePfxPwd.ID) then
     Result := PageCertMode.SelectedValueIndex <> 0;
+  if (PageID = PageAdmin.ID) and Upgrade then Result := True;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -211,6 +222,18 @@ begin
       Result := MsgBox('Port ' + IntToStr(Port) + ' už používa iná aplikácia. Služba sa na ňom nespustí, kým sa neuvoľní.' + #13#10#13#10 + 'Pokračovať aj tak?',
         mbConfirmation, MB_YESNO) = IDYES;
   end
+  else if CurPageID = PageAdmin.ID then
+  begin
+    if (Trim(PageAdmin.Values[0]) <> '') or (PageAdmin.Values[1] <> '') then
+    begin
+      if Trim(PageAdmin.Values[0]) = '' then
+      begin MsgBox('Zadajte meno správcu alebo polia nechajte prázdne.', mbError, MB_OK); Result := False; end
+      else if Length(PageAdmin.Values[1]) < 10 then
+      begin MsgBox('Heslo musí mať aspoň 10 znakov.', mbError, MB_OK); Result := False; end
+      else if PageAdmin.Values[1] <> PageAdmin.Values[2] then
+      begin MsgBox('Heslá sa nezhodujú.', mbError, MB_OK); Result := False; end;
+    end;
+  end
   else if CurPageID = PagePfxFile.ID then
   begin
     if not FileExists(PagePfxFile.Values[0]) then
@@ -238,6 +261,8 @@ begin
     Space + 'Priečinok s údajmi: ' + DataDirValue('') + NewLine +
     Space + 'Certifikát: ' + Cert + NewLine +
     Space + 'Povoliť port vo firewalle: ' + Fw + NewLine;
+  if Trim(PageAdmin.Values[0]) <> '' then Result := Result + Space + 'Prvý správca: ' + Trim(PageAdmin.Values[0]) + NewLine
+  else if not Upgrade then Result := Result + Space + 'Prvý správca: sa vytvorí pri prvom otvorení webu (kód v súbore setup-code.txt)' + NewLine;
   if Upgrade and not PageOptions.Values[1] then
     Result := Result + NewLine + 'Existujúce nastavenia a databáza zostanú zachované.' + NewLine;
   if MemoTasksInfo <> '' then Result := Result + NewLine + MemoTasksInfo;
@@ -269,6 +294,11 @@ begin
       Lines.Add('PfxPassword=' + PagePfxPwd.Values[0]);
       Lines.Add('Firewall=' + Fw);
       Lines.Add('Overwrite=' + Ow);
+      if (not Upgrade) and (Trim(PageAdmin.Values[0]) <> '') then
+      begin
+        Lines.Add('AdminUser=' + Trim(PageAdmin.Values[0]));
+        Lines.Add('AdminPassword=' + PageAdmin.Values[1]);
+      end;
       Lines.SaveToFile(ExpandConstant('{tmp}\ss-params.txt'));
     finally
       Lines.Free;

@@ -106,10 +106,11 @@ public sealed class TrustStore(string folder)
     }
 
     /// <summary>Overenie certifikátu protistrany: systémová dôvera alebo nahrané CA. insecure = neoverovať vôbec.</summary>
-    public bool Validate(X509Certificate2? cert, X509Chain? chain, System.Net.Security.SslPolicyErrors errors, bool insecure)
+    public bool Validate(X509Certificate2? cert, X509Chain? chain, System.Net.Security.SslPolicyErrors errors, bool insecure, bool allowNameMismatch = false)
     {
         if (insecure || errors == System.Net.Security.SslPolicyErrors.None) return true;
         if (cert is null || (errors & System.Net.Security.SslPolicyErrors.RemoteCertificateNotAvailable) != 0) return false;
+        if (allowNameMismatch && errors == System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch) return true;
         var custom = Load();
         if (custom.Count == 0) return false;
         using var c2 = new X509Chain();
@@ -118,7 +119,7 @@ public sealed class TrustStore(string folder)
         c2.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         if (chain is not null) foreach (var e in chain.ChainElements.Skip(1)) c2.ChainPolicy.ExtraStore.Add(e.Certificate);
         var nameErr = (errors & System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch) != 0;
-        return !nameErr && c2.Build(cert);
+        return (!nameErr || allowNameMismatch) && c2.Build(cert);
     }
 
     public HttpClient CreateHttpClient(bool insecure)

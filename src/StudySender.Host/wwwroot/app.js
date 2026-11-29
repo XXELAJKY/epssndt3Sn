@@ -98,20 +98,20 @@ function render() {
 
 function loginView() {
   const setup = S.state.setup;
-  const u = inp('', { autocomplete: 'username', autofocus: true }), p = inp('', { type: 'password', autocomplete: setup ? 'new-password' : 'current-password' });
+  const code = inp('', { autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX' }), u = inp('', { autocomplete: 'username', autofocus: true }), p = inp('', { type: 'password', autocomplete: setup ? 'new-password' : 'current-password' });
   const err = h('div', { class: 'err' });
   const go = async () => {
     err.textContent = '';
     try {
-      if (setup) await api('POST', '/setup', { username: u.value, display: u.value, password: p.value });
+      if (setup) await api('POST', '/setup', { username: u.value, display: u.value, password: p.value, code: code.value });
       const r = await api('POST', '/login', { username: u.value, password: p.value });
       S.user = r.user; S.state = await api('GET', '/state'); S.access = await api('GET', '/me/access'); location.hash = ''; render();
     } catch (e) { err.textContent = e.message; }
   };
   p.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   return h('div', { class: 'login' }, card(setup ? 'Prvé spustenie – vytvorenie správcu' : 'Prihlásenie',
-    [setup && h('div', { class: 'muted' }, 'Zadajte meno a heslo prvého správcu (heslo aspoň 10 znakov).'),
-      field('Používateľské meno', u), field('Heslo', p), err, h('button', { class: 'btn pri', onclick: go }, setup ? 'Vytvoriť a prihlásiť' : 'Prihlásiť')]));
+    [setup && h('div', { class: 'muted' }, 'Kód nájdete na serveri v súbore setup-code.txt v priečinku s údajmi služby (predvolene C:\\ProgramData\\StudySender). Potom zadajte meno a heslo prvého správcu (heslo aspoň 10 znakov).'),
+      setup && field('Kód na prvé spustenie', code), field('Používateľské meno', u), field('Heslo', p), err, h('button', { class: 'btn pri', onclick: go }, setup ? 'Vytvoriť a prihlásiť' : 'Prihlásiť')]));
 }
 
 function changePassword() {

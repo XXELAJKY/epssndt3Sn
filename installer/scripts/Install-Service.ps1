@@ -23,6 +23,9 @@ try {
   $svcName = 'StudySender'
   New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'certs') | Out-Null
+  # [ZMENA 0.4.0 ZABEZPEČENIE] Priečinok s údajmi (databáza, kľúče, kód prvého správcu, log) je prístupný len SYSTEM a správcom.
+  & icacls $dataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)(F)' 'BUILTIN\Administrators:(OI)(CI)(F)' | Out-Null
+  Log "Prístupové práva priečinka $dataDir nastavené (SYSTEM, Administrators)."
 
   # --- certifikát ---
   $certPath = ''; $certPwd = ''
@@ -42,7 +45,7 @@ try {
   }
 
   # --- settings.json ---
-  $server = [ordered]@{ Port = $port; Hostname = $host_ }
+  $server = [ordered]@{ Port = $port; Hostname = $host_; Firewall = ($p['Firewall'] -eq '1') }
   if ($certPath) { $server.CertificatePath = $certPath; $server.CertificatePassword = $certPwd }
   $settings = [ordered]@{ Server = $server }
   $settingsFile = Join-Path $dataDir 'settings.json'
@@ -71,6 +74,12 @@ try {
   if ($p['Firewall'] -eq '1') {
     New-NetFirewallRule -DisplayName 'StudySender' -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow | Out-Null
     Log "Pravidlo firewallu pre TCP $port vytvorené."
+  }
+
+  # --- prvý správca (voliteľné; inak sa pri prvom otvorení webu zadáva kód zo súboru setup-code.txt) ---
+  if ($p['AdminUser'] -and $p['AdminPassword']) {
+    @("AdminUser=$($p['AdminUser'])", "AdminPassword=$($p['AdminPassword'])") | Set-Content -LiteralPath (Join-Path $dataDir 'bootstrap.txt') -Encoding UTF8
+    Log "Pripravený prvý správca '$($p['AdminUser'])' (vytvorí sa pri štarte služby)."
   }
 
   Start-Service $svcName

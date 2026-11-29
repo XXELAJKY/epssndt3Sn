@@ -16,6 +16,10 @@ public sealed class SmtpSettings
     public SmtpSecurity Security { get; set; } = SmtpSecurity.StartTls;
     /// <summary>Neoverovať certifikát SMTP servera (nezabezpečené). Inak sa použije systémová dôvera a nahrané CA.</summary>
     public bool SkipCertificateCheck { get; set; }
+    /// <summary>[ZMENA 0.4.0 STARŠIE SMTP] Povoliť staré protokoly TLS 1.0 a 1.1 (staršie servery). Operačný systém ich musí tiež dovoliť.</summary>
+    public bool LegacyTls { get; set; }
+    /// <summary>Prijať certifikát, ktorý nemá názov servera (staré interné certifikáty bez SAN), ak ho podpísala dôveryhodná CA.</summary>
+    public bool AllowNameMismatch { get; set; }
     public string Username { get; set; } = "";
     public string Password { get; set; } = "";       // v databáze uložené šifrovane (pozri SecretBox v hostiteľovi)
     public string FromAddress { get; set; } = "";
@@ -48,7 +52,9 @@ public sealed class Notifier(ConfigStore config, TrustStore trust, Func<string, 
 
             using var client = new SmtpClient();
             client.Timeout = 20000;
-            client.ServerCertificateValidationCallback = (_, c, ch, e) => trust.Validate(c as System.Security.Cryptography.X509Certificates.X509Certificate2, ch, e, s.SkipCertificateCheck);
+            client.ServerCertificateValidationCallback = (_, c, ch, e) => trust.Validate(c as System.Security.Cryptography.X509Certificates.X509Certificate2, ch, e, s.SkipCertificateCheck, s.AllowNameMismatch);
+            client.SslProtocols = Protocols(s);
+            client.CheckCertificateRevocation = false;
             var opt = s.Security switch { SmtpSecurity.SslTls => SecureSocketOptions.SslOnConnect, SmtpSecurity.StartTls => SecureSocketOptions.StartTls, _ => SecureSocketOptions.None };
             await client.ConnectAsync(s.Host, s.Port, opt, ct);
             if (!string.IsNullOrEmpty(s.Username))
@@ -60,10 +66,19 @@ public sealed class Notifier(ConfigStore config, TrustStore trust, Func<string, 
         catch (Exception ex) when (ex is not OperationCanceledException) { return OpResult.Fail("Odoslanie e-mailu zlyhalo: " + Describe(ex)); }
     }
 
+    public static System.Security.Authentication.SslProtocols Protocols(SmtpSettings s)
+    {
+#pragma warning disable SYSLIB0039 // TLS 1.0/1.1 sú zámerne povolené len v režime pre staršie servery
+        var p = System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13;
+        if (s.LegacyTls) p |= System.Security.Authentication.SslProtocols.Tls | System.Security.Authentication.SslProtocols.Tls11;
+#pragma warning restore SYSLIB0039
+        return p;
+    }
+
     private static string Describe(Exception ex) => ex switch
     {
         AuthenticationException => "prihlásenie k SMTP serveru bolo odmietnuté.",
-        SslHandshakeException => "certifikát SMTP servera nie je dôveryhodný. Nahrajte certifikačnú autoritu alebo vypnite overenie.",
+        SslHandshakeException => "zabezpečené spojenie sa nepodarilo nadviazať. Nahrajte certifikačnú autoritu servera (Server a SSL) alebo zapnite režim pre staršie servery (TLS 1.0/1.1, certifikát bez názvu).",
         System.Net.Sockets.SocketException s => "spojenie zlyhalo (" + s.Message + ").",
         SmtpCommandException c => "server odmietol správu (" + c.StatusCode + ").",
         _ => ex.Message,

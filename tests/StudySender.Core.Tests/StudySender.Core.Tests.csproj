@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\StudySender.Core\StudySender.Core.csproj" />
+    <ProjectReference Include="..\..\src\StudySender.Host\StudySender.Host.csproj" />
   </ItemGroup>
 
 </Project>

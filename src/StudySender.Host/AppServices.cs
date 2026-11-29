@@ -10,7 +10,7 @@ using StudySender.Core.Transfer;
 
 namespace StudySender.Host;
 
-public sealed class ServerSettings { public int Port { get; set; } = 0; }
+public sealed class ServerSettings { public int Port { get; set; } = 0; public bool? ManageFirewall { get; set; } }
 public sealed class CertSettings { public string Path { get; set; } = ""; public string Password { get; set; } = ""; }
 
 /// <summary>Šifrovanie hesiel uložených v nastaveniach (DataProtection, kľúče v priečinku dát).</summary>

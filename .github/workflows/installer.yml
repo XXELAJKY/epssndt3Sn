@@ -3,10 +3,22 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/**', 'installer/**', 'build/**', '.github/workflows/installer.yml']
+    paths: ['src/**', 'tests/**', 'installer/**', 'build/**', '.github/workflows/installer.yml']
     tags: ['v*']
 jobs:
+  kontrola:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kontrola identifikátorov (žiadne reálne údaje v repozitári)
+        env: { IDENTIFIER_DENYLIST: '${{ secrets.IDENTIFIER_DENYLIST }}' }
+        run: bash build/check-identifiers.sh --all
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Testy
+        run: dotnet test -v q
   build:
+    needs: kontrola
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
