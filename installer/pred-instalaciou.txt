@@ -1,0 +1,21 @@
+﻿Odosielanie štúdií (ePACS / mDEX / T3C)
+
+Webová služba na odosielanie DICOM štúdií zo zdrojových PACS do sietí ePACS.cz, mDEX a T3C.
+
+Požiadavky
+ - Windows Server 2016 alebo novší (64-bitový), prípadne Windows 10/11 x64.
+ - Práva správcu na tomto počítači.
+ - Voľný TCP port pre webové rozhranie (predvolene 8449).
+ - Sieťový prístup zo servera na zdrojové PACS a na router príslušnej siete.
+
+Čo inštalátor urobí
+ - Skopíruje program a nainštaluje Windows službu "StudySender" so štartom po spustení servera.
+ - Uloží nastavenia, databázu a certifikáty do vybraného priečinka s údajmi.
+ - Podľa výberu vytvorí SSL certifikát alebo použije váš súbor PFX a otvorí port vo firewalle.
+
+Po inštalácii otvorte administráciu v prehliadači. Pri prvom otvorení stránky vytvoríte účet správcu.
+Zdroje (PACS), služby, používateľov, SMTP notifikácie aj SSL certifikát nastavíte v administrácii.
+
+Pri aktualizácii zostávajú vaše nastavenia a databáza zachované.
+
+© 2026 VIAIMAGIA.COM & Claude

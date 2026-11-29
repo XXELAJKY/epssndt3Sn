@@ -28,6 +28,11 @@ Beží na Windows Server ako Windows služba s vlastným webovým serverom (Kest
 ## Inštalátor (Windows)
 `build\Build-Installer.cmd` skontroluje prostredie, doplní .NET SDK 10 a Inno Setup 6, spustí testy, vytvorí publish a skompiluje inštalátor do `build\installer`. Inštalátor sa pýta na port, názov servera, priečinok dát, SSL certifikát (PFX / self-signed / bez HTTPS) a pravidlo firewallu. Alternatíva bez Windows: workflow `Inštalátor (Windows)` v GitHub Actions.
 
+### Grafický inštalátor
+Sprievodca v slovenčine s vlastnou grafikou: úvodná stránka, informácie pred inštaláciou, výber priečinka, nastavenie servera (port, DNS názov, priečinok s údajmi), SSL certifikát, súhrn pred inštaláciou a na konci voľba „Otvoriť administráciu v prehliadači“. Kontroluje 64-bitový Windows a obsadenosť portu, pri aktualizácii zachová nastavenia a databázu, vytvorí odkazy v ponuke Štart, pri odinštalovaní sa spýta, či zmazať aj údaje.
+
+Tiché nasadenie: `StudySender-Setup-0.1.0.exe /VERYSILENT /PORT=8449 /HOSTNAME=server.example /CERTMODE=selfsigned` (ďalej `/DATADIR=`, `/CERTMODE=pfx /PFXFILE= /PFXPASSWORD=`, `/CERTMODE=none`).
+
 ## Dôležité
 - Do repozitára nepatria reálne údaje pacientov ani reálne názvy zariadení; všetky ukážky a testy sú vymyslené.
 - Do logov a denníka sa nezapisujú mená pacientov.

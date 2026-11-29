@@ -12,5 +12,11 @@ jobs:
         with: { dotnet-version: '10.0.x' }
       - run: choco install innosetup -y --no-progress
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File build/Build-Installer.ps1
+      - name: Overenie výstupu
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem build/installer/*.exe
+          if (-not $f) { throw 'Inštalátor sa nevytvoril.' }
+          $f | ForEach-Object { "{0} {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
       - uses: actions/upload-artifact@v4
-        with: { name: StudySender-Setup, path: build/installer/*.exe }
+        with: { name: StudySender-Setup, path: build/installer/*.exe, retention-days: 30 }

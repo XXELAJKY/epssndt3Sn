@@ -6,6 +6,7 @@
     <AssemblyName>StudySender</AssemblyName>
     <Version>0.1.0</Version>
     <Company>VIAIMAGIA.COM</Company>
+    <ApplicationIcon>studysender.ico</ApplicationIcon>
     <Copyright>© 2026 VIAIMAGIA.COM &amp; Claude</Copyright>
   </PropertyGroup>
   <ItemGroup>
