@@ -49,7 +49,7 @@ const pname = n => (n || '').replace(/\^/g, ' ').trim();
 const field = (label, input, cls) => h('label', { class: 'f ' + (cls || '') }, h('span', { class: 'lb' }, label), input);
 const inp = (v, p) => h('input', { class: 'in', value: v ?? '', ...(p || {}) });
 const sel = (opts, v, p) => { const s = h('select', { class: 'in', ...(p || {}) }, opts.map(o => h('option', { value: o[0] }, o[1]))); s.value = v; return s; };
-const card = (title, body, right) => h('section', { class: 'card' }, h('div', { class: 'ch' }, title, h('span', { class: 'grow', style: 'flex:1' }), right), h('div', { class: 'cb' }, body));
+const card = (title, body, right) => h('section', { class: 'card' }, title || right ? h('div', { class: 'ch' }, title, h('span', { class: 'grow', style: 'flex:1' }), right) : null, h('div', { class: 'cb' }, body));
 const badge = (t, k) => h('span', { class: 'bd ' + k }, t);
 const jobBadge = s => badge(s, { 'Hotovo': 'ok', 'Chyba': 'err', 'Prebieha': 'info', 'Čaká': 'warn', 'Zrušené': 'off' }[s] || 'off');
 const toB64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
@@ -82,13 +82,14 @@ function render() {
   if (!S.user) return root.append(loginView());
   const cur = route();
   const items = NAV.filter(n => n[2](S.user));
-  const view = items.find(n => n[0] === cur) || items[0];
+  const view = cur === 'oaplikacii' ? ['oaplikacii', 'O aplikácii'] : (items.find(n => n[0] === cur) || items[0]);
   const main = h('main', {});
   root.append(h('div', { class: 'shell' },
     h('nav', { class: 'side' }, h('div', { class: 'brand' }, 'Odosielanie štúdií', h('small', {}, 'ePACS · mDEX · T3C')),
       items.map(n => h('a', { class: 'nv' + (n[0] === view[0] ? ' on' : ''), href: '#' + n[0] }, n[1])),
       h('div', { class: 'grow' }),
-      h('div', { class: 'foot' }, S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS'), h('div', { class: 'foot' }, 'Verzia 0.1.0 · © 2026 VIAIMAGIA.COM & Claude')),
+      h('div', { class: 'foot' }, S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS'),
+      h('div', { class: 'foot sidefoot' }, h('a', { class: 'infobtn' + (view[0] === 'oaplikacii' ? ' on' : ''), href: '#oaplikacii', title: 'O aplikácii', 'aria-label': 'O aplikácii' }, 'i'), h('span', {}, 'v' + (S.state.version || '')))),
     h('div', {}, h('div', { class: 'top' }, h('h1', {}, view[1]), h('span', { style: 'flex:1' }),
       h('span', { class: 'muted' }, `${S.user.display} · `, badge(S.user.role, 'info')),
       h('button', { class: 'btn sm', onclick: changePassword }, 'Zmeniť heslo'),
@@ -122,6 +123,18 @@ function changePassword() {
 }
 
 // ---------- odosielanie ----------
+VIEWS.oaplikacii = main => {
+  const techs = ['.NET', 'ASP.NET Core', 'Kestrel', 'fo-dicom', 'SQLite', 'MailKit', 'Inno Setup', 'GitHub Actions', 'Claude (Anthropic)'];
+  main.append(
+    h('div', { class: 'crumb' }, h('a', { href: '#odoslat' }, 'Prehľad'), ' › O aplikácii'),
+    card(null, h('div', {}, h('div', { class: 'muted' }, 'Autor'), h('div', { class: 'authorname' }, 'VIAIMAGIA.COM & Claude'))),
+    card(null, h('div', { class: 'support' }, h('img', { src: 'podpora-qr.svg', alt: 'QR kód na podporu vývoja', width: 150, height: 150 }),
+      h('div', {}, h('a', { href: 'https://buymeacoffee.com/viaimagia.com', target: '_blank', rel: 'noopener noreferrer', class: 'supportlink' }, 'Podporte prosím vývoj, kúpte mi kávu :)'),
+        h('div', { class: 'muted' }, 'buymeacoffee.com/viaimagia.com')))),
+    card('Použité technológie', h('div', { class: 'chips' }, techs.map(t => h('span', { class: 'chip' }, t)))),
+    h('div', { class: 'muted' }, `Odosielanie štúdií · verzia ${S.state.version || ''} · © 2026 VIAIMAGIA.COM & Claude`));
+};
+
 VIEWS.odoslat = main => {
   if (!S.access.length) return main.append(card('Nemáte pridelený prístup', h('div', { class: 'muted' }, 'Správca vám zatiaľ nepridelil žiadny zdroj a službu. Obráťte sa na správcu.')));
   const q = S.sender ||= { kind: null, inst: null, pacs: null, picked: new Set(), rcp: null, filter: 'all', studies: [] };

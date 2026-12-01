@@ -49,7 +49,7 @@ public static partial class Api
         api.MapGet("/state", (HttpContext c) =>
         {
             var u = Current(c, core);
-            return Results.Json(new { setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
+            return Results.Json(new { version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
         });
 
         api.MapPost("/setup", (HttpContext c, SetupDto d) =>
