@@ -27,16 +27,15 @@ if ($needDotnet) {
   if (-not (Have 'dotnet')) { throw 'Nepodarilo sa nainštalovať .NET SDK 10. Nainštalujte ho ručne z https://dot.net' }
 }
 
-# --- Inno Setup 6 ---
+# --- Inno Setup (6 alebo novší, napr. 7.x) ---
 function Find-Iscc {
-  foreach ($p in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) {
-    if (Test-Path $p) { return $p }
-  }
-  return $null
+  $roots = @("${env:ProgramFiles(x86)}", "$env:ProgramFiles", "$env:LOCALAPPDATA\Programs") | Where-Object { $_ -and (Test-Path $_) }
+  $found = foreach ($r in $roots) { Get-ChildItem -Path $r -Directory -Filter 'Inno Setup*' -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } | Where-Object { Test-Path $_ } }
+  return ($found | Sort-Object -Descending | Select-Object -First 1)
 }
 $iscc = Find-Iscc
 if (-not $iscc) {
-  Write-Host 'Inno Setup 6 chýba, inštalujem...'
+  Write-Host 'Inno Setup chýba, inštalujem...'
   if (Have 'winget') {
     winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements
   } else {
