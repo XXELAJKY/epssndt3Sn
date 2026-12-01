@@ -40,6 +40,8 @@ Tiché nasadenie: `StudySender-Setup-0.1.0.exe /VERYSILENT /PORT=8449 /HOSTNAME=
 - **Staršie SMTP servery.** V Notifikáciách: režim TLS 1.0/1.1 (ak ho Windows dovoľuje), prijatie certifikátu bez názvu servera, nahratá interná CA. SSL certifikát webu je samostatná vec (Server a SSL).
 - **Kontrola identifikátorov.** `build/Install-Hooks.cmd` nainštaluje pre-commit hook (`build/check-identifiers.sh`): blokuje rodné čísla, IP mimo dokumentačných rozsahov, e-maily mimo `example` a výrazy z vášho súboru `.identifiers.local` (mimo repozitára). V CI beží aj so secretom `IDENTIFIER_DENYLIST`.
 
+- **O aplikácii.** Ikona „i“ vľavo dole. Odkaz na podporu vývoja sa v repozitári nenachádza; zobrazí sa len ak ho zadáte v `settings.json` (`"About": { "SupportUrl": "https://…" }`).
+
 ## Dôležité
 - Do repozitára nepatria reálne údaje pacientov ani reálne názvy zariadení; všetky ukážky a testy sú vymyslené.
 - Do logov a denníka sa nezapisujú mená pacientov.

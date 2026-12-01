@@ -128,9 +128,7 @@ VIEWS.oaplikacii = main => {
   main.append(
     h('div', { class: 'crumb' }, h('a', { href: '#odoslat' }, 'Prehľad'), ' › O aplikácii'),
     card(null, h('div', {}, h('div', { class: 'muted' }, 'Autor'), h('div', { class: 'authorname' }, 'VIAIMAGIA.COM & Claude'))),
-    card(null, h('div', { class: 'support' }, h('img', { src: 'podpora-qr.svg', alt: 'QR kód na podporu vývoja', width: 150, height: 150 }),
-      h('div', {}, h('a', { href: 'https://buymeacoffee.com/viaimagia.com', target: '_blank', rel: 'noopener noreferrer', class: 'supportlink' }, 'Podporte prosím vývoj, kúpte mi kávu :)'),
-        h('div', { class: 'muted' }, 'buymeacoffee.com/viaimagia.com')))),
+    S.state.supportUrl && card(null, h('div', {}, h('a', { href: S.state.supportUrl, target: '_blank', rel: 'noopener noreferrer', class: 'supportlink' }, 'Podporte prosím vývoj, kúpte mi kávu :)'), h('div', { class: 'muted' }, S.state.supportUrl.replace(/^https:\/\//, '')))),
     card('Použité technológie', h('div', { class: 'chips' }, techs.map(t => h('span', { class: 'chip' }, t)))),
     h('div', { class: 'muted' }, `Odosielanie štúdií · verzia ${S.state.version || ''} · © 2026 VIAIMAGIA.COM & Claude`));
 };

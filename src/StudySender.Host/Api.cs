@@ -46,10 +46,11 @@ public static partial class Api
         var log = app.Logger;
 
         // ---------- prihlásenie ----------
-        api.MapGet("/state", (HttpContext c) =>
+        api.MapGet("/state", (HttpContext c, IConfiguration conf) =>
         {
             var u = Current(c, core);
-            return Results.Json(new { version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
+            var support = conf["About:SupportUrl"]; if (support is not null && !(Uri.TryCreate(support, UriKind.Absolute, out var su) && su.Scheme == "https")) support = null;
+            return Results.Json(new { supportUrl = support, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
         });
 
         api.MapPost("/setup", (HttpContext c, SetupDto d) =>
