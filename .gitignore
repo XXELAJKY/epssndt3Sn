@@ -10,3 +10,5 @@ build/installer/
 settings.json
 getae*.xml
 .identifiers.local
+build/package/
+build/*.zip
