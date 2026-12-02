@@ -1,4 +1,6 @@
-# Odosielanie štúdií (ePACS / mDEX / T3C)
+# Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C)
+
+> Názov **Via.Imagia Teleradiology Gateway** sa vo všetkých jazykoch neprekladá. Technické názvy (služba, program, priečinok údajov) ostávajú `StudySender`, aby sa zachovala kompatibilita s aktualizáciami.
 
 Samostatná webová služba na odosielanie DICOM štúdií zo zdrojových PACS do sietí ePACS.cz, mDEX a T3C.
 Beží na Windows Server ako Windows služba s vlastným webovým serverom (Kestrel), predvolene HTTPS na porte 8449.

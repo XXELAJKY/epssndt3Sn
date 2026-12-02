@@ -82,7 +82,7 @@ public sealed class AppCore(Db db, ConfigStore config, ParticipantStore particip
         var s = Config.GetSetting<SmtpSettings>("smtp");
         var on = kind switch { "transfer-error" => s.OnTransferError, "transfer-ok" => s.OnTransferOk, "sync" => s.OnSyncFailure, "cert" => s.OnCertExpiring, _ => true };
         if (!s.Enabled || !on) return;
-        var r = await Notifier.SendAsync("[Odosielanie štúdií] " + subject, body);
+        var r = await Notifier.SendAsync("[Via.Imagia Teleradiology Gateway] " + subject, body);
         if (!r.Ok) Config.Audit("systém", "notifikácia-chyba", null, r.Message);
     }
 

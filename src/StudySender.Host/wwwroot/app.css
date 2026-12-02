@@ -1,4 +1,4 @@
-/* Odosielanie štúdií – štýl rodiny Via. © 2026 VIAIMAGIA.COM & Claude */
+/* Via.Imagia Teleradiology Gateway – štýl rodiny Via. © 2026 VIAIMAGIA.COM & Claude */
 :root{--navy:#0E2A47;--acc:#087F91;--acc-d:#066776;--bg:#F4F6F9;--line:#DDE3EA;--line2:#EDEDED;--txt:#14202E;--mut:#5B6B7D;--ok:#107C10;--warn:#8A5A00;--err:#A4262C;--epacs:#B4451F;--mdex:#5B3FA0;--t3c:#2D5BA3}
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--txt);background:var(--bg)}

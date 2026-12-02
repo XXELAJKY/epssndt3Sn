@@ -1,5 +1,5 @@
 ﻿<#
- Odosielanie štúdií – nastavenie služby po inštalácii (spúšťa Inno Setup, ako správca).
+ Via.Imagia Teleradiology Gateway – nastavenie služby po inštalácii (spúšťa Inno Setup, ako správca).
  © 2026 VIAIMAGIA.COM & Claude
  Vstup: -ParamFile = textový súbor s riadkami kľúč=hodnota (heslo sa tak nedostane do príkazového riadka).
 #>
@@ -60,7 +60,7 @@ try {
   $exe = Join-Path $InstallDir 'StudySender.exe'
   $existing = Get-Service -Name $svcName -ErrorAction SilentlyContinue
   if ($existing) { if ($existing.Status -ne 'Stopped') { Stop-Service $svcName -Force }; & sc.exe delete $svcName | Out-Null; Start-Sleep 2 }
-  New-Service -Name $svcName -BinaryPathName "`"$exe`"" -DisplayName 'Odosielanie štúdií (ePACS / mDEX / T3C)' `
+  New-Service -Name $svcName -BinaryPathName "`"$exe`"" -DisplayName 'Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C)' `
               -Description 'Webová služba na odosielanie DICOM štúdií. © 2026 VIAIMAGIA.COM' -StartupType Automatic | Out-Null
   & sc.exe config $svcName start= delayed-auto | Out-Null
   & sc.exe failure $svcName reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null

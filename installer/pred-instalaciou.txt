@@ -1,4 +1,4 @@
-﻿Odosielanie štúdií (ePACS / mDEX / T3C)
+﻿Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C)
 
 Webová služba na odosielanie DICOM štúdií zo zdrojových PACS do sietí ePACS.cz, mDEX a T3C.
 

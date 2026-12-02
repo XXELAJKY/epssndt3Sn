@@ -1,8 +1,10 @@
 'use strict';
-/* Odosielanie štúdií – klient. Všetok text z údajov sa vkladá cez textContent (bez innerHTML). © 2026 VIAIMAGIA.COM & Claude */
+/* Via.Imagia Teleradiology Gateway – klient. Všetok text z údajov sa vkladá cez textContent (bez innerHTML). © 2026 VIAIMAGIA.COM & Claude */
 const S = { user: null, state: null, access: [], timer: null };
 const KIND = { Epacs: 'ePACS', Mdex: 'mDEX', T3c: 'T3C' };
 
+// Názov produktu sa vo všetkých jazykoch NEPREKLADÁ.
+const APP_NAME = 'Via.Imagia Teleradiology Gateway';
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -85,7 +87,7 @@ function render() {
   const view = cur === 'oaplikacii' ? ['oaplikacii', 'O aplikácii'] : (items.find(n => n[0] === cur) || items[0]);
   const main = h('main', {});
   root.append(h('div', { class: 'shell' },
-    h('nav', { class: 'side' }, h('div', { class: 'brand' }, 'Odosielanie štúdií', h('small', {}, 'ePACS · mDEX · T3C')),
+    h('nav', { class: 'side' }, h('div', { class: 'brand' }, APP_NAME, h('small', {}, 'ePACS · mDEX · T3C')),
       items.map(n => h('a', { class: 'nv' + (n[0] === view[0] ? ' on' : ''), href: '#' + n[0] }, n[1])),
       h('div', { class: 'grow' }),
       h('div', { class: 'foot' }, S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS'),
@@ -130,7 +132,7 @@ VIEWS.oaplikacii = main => {
     card(null, h('div', {}, h('div', { class: 'muted' }, 'Autor'), h('div', { class: 'authorname' }, 'VIAIMAGIA.COM & Claude'))),
     S.state.supportUrl && card(null, h('div', {}, h('a', { href: S.state.supportUrl, target: '_blank', rel: 'noopener noreferrer', class: 'supportlink' }, 'Podporte prosím vývoj, kúpte mi kávu :)'), h('div', { class: 'muted' }, S.state.supportUrl.replace(/^https:\/\//, '')))),
     card('Použité technológie', h('div', { class: 'chips' }, techs.map(t => h('span', { class: 'chip' }, t)))),
-    h('div', { class: 'muted' }, `Odosielanie štúdií · verzia ${S.state.version || ''} · © 2026 VIAIMAGIA.COM & Claude`));
+    h('div', { class: 'muted' }, `${APP_NAME} · verzia ${S.state.version || ''} · © 2026 VIAIMAGIA.COM & Claude`));
 };
 
 VIEWS.odoslat = main => {

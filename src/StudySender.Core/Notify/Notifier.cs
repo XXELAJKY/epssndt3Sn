@@ -23,7 +23,7 @@ public sealed class SmtpSettings
     public string Username { get; set; } = "";
     public string Password { get; set; } = "";       // v databáze uložené šifrovane (pozri SecretBox v hostiteľovi)
     public string FromAddress { get; set; } = "";
-    public string FromName { get; set; } = "Odosielanie štúdií";
+    public string FromName { get; set; } = "Via.Imagia Teleradiology Gateway";
     public List<string> Recipients { get; set; } = [];
     public bool OnTransferError { get; set; } = true;
     public bool OnSyncFailure { get; set; } = true;

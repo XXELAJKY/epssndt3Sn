@@ -1,9 +1,9 @@
-﻿; Odosielanie štúdií (ePACS / mDEX / T3C) – inštalátor pre Windows Server
+﻿; Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C) – inštalátor pre Windows Server
 ; © 2026 VIAIMAGIA.COM & Claude
 ; Zostavenie: build\Build-Installer.ps1 (pripraví publish a spustí ISCC)
 
-#define AppName "Odosielanie štúdií"
-#define AppVersion "0.5.0"
+#define AppName "Via.Imagia Teleradiology Gateway"
+#define AppVersion "0.5.1"
 #define AppExe "StudySender.exe"
 #ifndef PublishDir
   #define PublishDir "..\build\publish"
@@ -60,7 +60,7 @@ Filename: "{app}\Administracia.url"; Section: "InternetShortcut"; Key: "URL"; St
 [Icons]
 Name: "{group}\Administrácia (prehliadač)"; Filename: "{app}\Administracia.url"; IconFilename: "{app}\StudySender.exe"
 Name: "{group}\Odinštalovať {#AppName}"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\Odosielanie štúdií"; Filename: "{app}\Administracia.url"; IconFilename: "{app}\StudySender.exe"; Tasks: desktopicon
+Name: "{commondesktop}\Via.Imagia Teleradiology Gateway"; Filename: "{app}\Administracia.url"; IconFilename: "{app}\StudySender.exe"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Vytvoriť odkaz na pracovnej ploche"; GroupDescription: "Odkazy:"; Flags: unchecked

@@ -374,7 +374,7 @@ public static partial class Api
             var s = d.Settings ?? saved;
             s.Password = d.Settings is not null && !string.IsNullOrEmpty(d.Settings.Password) ? core.Secrets.Protect(d.Settings.Password) : saved.Password;
             var to = string.IsNullOrWhiteSpace(d.To) ? s.Recipients : [d.To.Trim()];
-            var r = await core.Notifier.SendAsync("[Odosielanie štúdií] Skúšobná správa", "Skúšobná správa z administrácie služby Odosielanie štúdií.", to, s, ct);
+            var r = await core.Notifier.SendAsync("[Via.Imagia Teleradiology Gateway] Skúšobná správa", "Skúšobná správa z administrácie služby Via.Imagia Teleradiology Gateway.", to, s, ct);
             cfg.Audit(Who(c), "test-smtp", null, r.Message);
             return Op(r);
         });
