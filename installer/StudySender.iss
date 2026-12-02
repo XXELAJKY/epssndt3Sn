@@ -3,7 +3,7 @@
 ; Zostavenie: build\Build-Installer.ps1 (pripraví publish a spustí ISCC)
 
 #define AppName "Odosielanie štúdií"
-#define AppVersion "0.4.1"
+#define AppVersion "0.5.0"
 #define AppExe "StudySender.exe"
 #ifndef PublishDir
   #define PublishDir "..\build\publish"

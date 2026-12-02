@@ -135,7 +135,8 @@ VIEWS.oaplikacii = main => {
 
 VIEWS.odoslat = main => {
   if (!S.access.length) return main.append(card('Nemáte pridelený prístup', h('div', { class: 'muted' }, 'Správca vám zatiaľ nepridelil žiadny zdroj a službu. Obráťte sa na správcu.')));
-  const q = S.sender ||= { kind: null, inst: null, pacs: null, picked: new Set(), rcp: null, filter: 'all', studies: [] };
+  const q = S.sender ||= { kind: null, inst: null, pacs: null, picked: new Set(), rcp: null, filter: 'all', studies: [], ser: {} };
+  q.ser ||= {};
   const kinds = [...new Set(S.access.map(a => a.kind))];
   if (!kinds.includes(q.kind)) q.kind = kinds[0];
   const insts = [...new Map(S.access.filter(a => a.kind === q.kind).map(a => [a.instanceId, a.instance]))];
@@ -143,25 +144,68 @@ VIEWS.odoslat = main => {
   const pacsList = S.access.filter(a => a.instanceId === q.inst);
   if (!pacsList.some(a => a.pacsId === q.pacs)) q.pacs = pacsList[0].pacsId;
 
-  main.append(h('div', { class: 'tabs' }, kinds.map(k => h('div', { class: 'tab' + (k === q.kind ? ' on' : ''), 'data-k': k, onclick: () => { q.kind = k; q.picked.clear(); q.rcp = null; render(); } }, KIND[k]))));
+  main.append(h('div', { class: 'tabs' }, kinds.map(k => h('div', { class: 'tab' + (k === q.kind ? ' on' : ''), 'data-k': k, onclick: () => { q.kind = k; q.picked.clear(); q.ser = {}; q.rcp = null; render(); } }, KIND[k]))));
 
   const instSel = sel(insts.map(i => [i[0], i[1]]), q.inst, { onchange: e => { q.inst = +e.target.value; q.rcp = null; render(); } });
-  const pacsSel = sel(pacsList.map(a => [a.pacsId, a.pacs]), q.pacs, { onchange: e => { q.pacs = +e.target.value; q.studies = []; q.picked.clear(); render(); } });
+  const pacsSel = sel(pacsList.map(a => [a.pacsId, a.pacs]), q.pacs, { onchange: e => { q.pacs = +e.target.value; q.studies = []; q.picked.clear(); q.ser = {}; render(); } });
   main.append(card('Služba a zdroj', h('div', { class: 'row' }, field('Služba', instSel), field('Zdroj (PACS)', pacsSel))));
 
   // štúdie
   const f = { name: inp('', { placeholder: 'napr. Novák*' }), id: inp(''), from: inp('', { type: 'date' }), to: inp('', { type: 'date' }), mod: inp('', { placeholder: 'CT, MR…' }), acc: inp('') };
   const tbl = h('div', { class: 'tw' });
   const info = h('span', { class: 'muted' });
+  // [ZMENA 0.5.0 SÉRIE] Štúdium sa dá rozbaliť na série; odoslať sa dá celé štúdium alebo len vybrané série.
+  const full = e => e.state === 'ok' && e.list.length > 0 && e.picked.size === e.list.length;
+  const partial = e => e && e.state === 'ok' && e.list.length > 0 && e.picked.size > 0 && e.picked.size < e.list.length;
+  const syncStudy = uid => { const e = q.ser[uid]; if (e && e.state === 'ok' && e.list.length) { e.picked.size > 0 ? q.picked.add(uid) : q.picked.delete(uid); } };
+  const seriesPayload = () => { const o = {}; for (const uid of q.picked) { const e = q.ser[uid]; if (partial(e)) o[uid] = [...e.picked]; } return o; };
+  const toggleOpen = async s => {
+    const e = q.ser[s.studyUid] ||= { open: false, state: '', list: [], picked: new Set(), msg: '' };
+    e.open = !e.open;
+    if (e.open && e.state !== 'ok') {
+      e.state = 'loading'; drawStudies();
+      try {
+        e.list = await api('GET', `/studies/series?pacsId=${q.pacs}&studyUid=${encodeURIComponent(s.studyUid)}`);
+        e.picked = new Set(q.picked.has(s.studyUid) ? e.list.map(x => x.seriesUid) : []); e.state = 'ok';
+      } catch (err) { e.state = 'err'; e.msg = err.message; toast(err.message, true); }
+    }
+    drawStudies(); drawSend();
+  };
+  const studyRow = s => {
+    const uid = s.studyUid, e = q.ser[uid], open = !!e?.open;
+    const cb = h('input', { type: 'checkbox', checked: q.picked.has(uid) && !partial(e), 'aria-label': 'Vybrať celé štúdium', onchange: ev => {
+      const on = ev.target.checked;
+      if (e && e.state === 'ok' && e.list.length) e.picked = new Set(on ? e.list.map(x => x.seriesUid) : []);
+      on ? q.picked.add(uid) : q.picked.delete(uid); drawStudies(); drawSend(); } });
+    cb.indeterminate = partial(e);
+    const exp = h('button', { class: 'exp', 'aria-expanded': String(open), 'aria-label': open ? 'Skryť série' : 'Zobraziť série', title: open ? 'Skryť série' : 'Zobraziť série a vybrať len niektoré', onclick: () => toggleOpen(s) }, open ? '▾' : '▸');
+    const badge = partial(e) ? h('span', { class: 'pill on', style: 'margin-left:8px;cursor:default', title: 'Odošle sa len časť sérií' }, `${e.picked.size}/${e.list.length} sérií`) : null;
+    const rows = [h('tr', { class: q.picked.has(uid) ? 'sel' : '' }, h('td', {}, cb), h('td', {}, exp, ' ', pname(s.patientName), badge), h('td', { class: 'mono' }, s.patientId), h('td', {}, fmtDate(s.studyDate)), h('td', {}, s.description), h('td', {}, s.modalities), h('td', {}, s.instances || ''))];
+    if (open) {
+      if (!e || e.state === 'loading') rows.push(h('tr', { class: 'ser' }, h('td', {}), h('td', { colspan: 6, class: 'muted' }, 'Načítavam série…')));
+      else if (e.state === 'err') rows.push(h('tr', { class: 'ser' }, h('td', {}), h('td', { colspan: 6 }, h('span', { class: 'muted' }, 'Série sa nepodarilo načítať. '), h('button', { class: 'btn sm', onclick: () => { e.open = false; toggleOpen(s); } }, 'Skúsiť znova'))));
+      else if (!e.list.length) rows.push(h('tr', { class: 'ser' }, h('td', {}), h('td', { colspan: 6, class: 'muted' }, 'Zdroj nevrátil žiadne série. Štúdium sa odošle celé.')));
+      else {
+        rows.push(h('tr', { class: 'ser' }, h('td', {}), h('td', { colspan: 6 }, h('button', { class: 'btn sm', onclick: () => { e.picked = new Set(e.list.map(x => x.seriesUid)); syncStudy(uid); drawStudies(); drawSend(); } }, 'Všetky série'), ' ',
+          h('button', { class: 'btn sm', onclick: () => { e.picked = new Set(); syncStudy(uid); drawStudies(); drawSend(); } }, 'Žiadna'))));
+        for (const se of e.list) {
+          const on = e.picked.has(se.seriesUid);
+          rows.push(h('tr', { class: 'ser' + (on ? ' sel' : '') },
+            h('td', {}, h('input', { type: 'checkbox', checked: on, 'aria-label': `Vybrať sériu ${se.number}`, onchange: ev => { ev.target.checked ? e.picked.add(se.seriesUid) : e.picked.delete(se.seriesUid); syncStudy(uid); drawStudies(); drawSend(); } })),
+            h('td', { class: 'sername' }, `Séria ${se.number || '–'}`), h('td', {}, ''), h('td', {}, ''), h('td', {}, [se.description, se.bodyPart].filter(Boolean).join(' · ')), h('td', {}, se.modality), h('td', {}, se.instances || '')));
+        }
+      }
+    }
+    return rows;
+  };
   const drawStudies = () => {
     tbl.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['', 'Pacient', 'ID', 'Dátum', 'Popis', 'Mod.', 'Objekty'].map(t => h('th', {}, t)))),
-      h('tbody', {}, q.studies.map(s => h('tr', { class: q.picked.has(s.studyUid) ? 'sel' : '' },
-        h('td', {}, h('input', { type: 'checkbox', checked: q.picked.has(s.studyUid), 'aria-label': 'Vybrať štúdium', onchange: e => { e.target.checked ? q.picked.add(s.studyUid) : q.picked.delete(s.studyUid); drawStudies(); drawSend(); } })),
-        h('td', {}, pname(s.patientName)), h('td', { class: 'mono' }, s.patientId), h('td', {}, fmtDate(s.studyDate)), h('td', {}, s.description), h('td', {}, s.modalities), h('td', {}, s.instances || ''))))));
-    info.textContent = q.studies.length ? `Nájdených štúdií: ${q.studies.length}, vybraných: ${q.picked.size}` : '';
+      h('tbody', {}, q.studies.flatMap(studyRow))));
+    const parts = Object.keys(seriesPayload()).length;
+    info.textContent = q.studies.length ? `Nájdených štúdií: ${q.studies.length}, vybraných: ${q.picked.size}` + (parts ? ` (z toho ${parts} len s výberom sérií)` : '') : '';
   };
   const search = async () => {
-    q.picked.clear(); info.textContent = 'Hľadám…';
+    q.picked.clear(); q.ser = {}; info.textContent = 'Hľadám…';
     try { q.studies = await api('POST', '/studies/search', { pacsId: q.pacs, patientName: f.name.value, patientId: f.id.value, dateFrom: f.from.value, dateTo: f.to.value, modality: f.mod.value, accession: f.acc.value }); if (!q.studies.length) info.textContent = 'Nič sa nenašlo.'; else drawStudies(); }
     catch (e) { info.textContent = ''; toast(e.message, true); q.studies = []; }
     drawStudies(); drawSend();
@@ -191,17 +235,21 @@ VIEWS.odoslat = main => {
   const send = h('div', {});
   const drawSend = () => {
     const n = q.picked.size, ok = n > 0 && q.rcp;
-    send.replaceChildren(h('div', { class: 'sentence' }, ok ? `Odoslať ${n} ${n === 1 ? 'štúdium' : n < 5 ? 'štúdie' : 'štúdií'} príjemcovi ${q.rcp.name} (${q.rcp.ae}) cez ${insts.find(i => i[0] === q.inst)[1]}.` : 'Vyberte štúdie a príjemcu.'),
+    const sp = seriesPayload(), k = Object.keys(sp).length, m = Object.values(sp).reduce((a, l) => a + l.length, 0);
+    const extra = k ? ` (z toho ${k} s výberom ${m} ${m === 1 ? 'série' : m < 5 ? 'sérií' : 'sérií'})` : '';
+    send.replaceChildren(h('div', { class: 'sentence' }, ok ? `Odoslať ${n} ${n === 1 ? 'štúdium' : n < 5 ? 'štúdie' : 'štúdií'}${extra} príjemcovi ${q.rcp.name} (${q.rcp.ae}) cez ${insts.find(i => i[0] === q.inst)[1]}.` : 'Vyberte štúdie a príjemcu.'),
       h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn pri', disabled: !ok, onclick: confirmSend }, 'Odoslať…')));
   };
   const confirmSend = () => {
     const cb = h('input', { type: 'checkbox', id: 'cf' });
     const rows = [['Služba', insts.find(i => i[0] === q.inst)[1]], ['Zdroj', pacsList.find(a => a.pacsId === q.pacs).pacs], ['Príjemca', q.rcp.name], ['AE Title', q.rcp.ae], ['Mesto', q.rcp.city || '–'], ['Počet štúdií', q.picked.size]];
+    const sp = seriesPayload(), kk = Object.keys(sp).length;
+    if (kk) rows.push(['Výber sérií', `${kk} ${kk === 1 ? 'štúdium' : 'štúdií'} čiastočne – spolu ${Object.values(sp).reduce((a, l) => a + l.length, 0)} sérií (ostatné série sa neodošlú)`]);
     modal('Potvrdenie odoslania', [h('div', { class: 'kv' }, rows.map(([k, v]) => [h('span', { class: 'muted' }, k), h('b', {}, v)])),
       h('label', { style: 'display:flex;gap:8px;align-items:flex-start' }, cb, h('span', {}, 'Overil(a) som príjemcu – názov, mesto a AE Title zodpovedajú zamýšľanému adresátovi.'))], close => {
       const go = h('button', { class: 'btn pri', disabled: true, onclick: async () => {
-        const r = await act(api('POST', '/send', { pacsId: q.pacs, instanceId: q.inst, recipientAe: q.rcp.ae, studyUids: [...q.picked], confirmed: true }));
-        if (r) { close(); q.picked.clear(); drawStudies(); drawSend(); loadJobs(); }
+        const r = await act(api('POST', '/send', { pacsId: q.pacs, instanceId: q.inst, recipientAe: q.rcp.ae, studyUids: [...q.picked], series: sp, confirmed: true }));
+        if (r) { close(); q.picked.clear(); q.ser = {}; drawStudies(); drawSend(); loadJobs(); }
       } }, 'Odoslať');
       cb.addEventListener('change', () => { go.disabled = !cb.checked; });
       return [h('button', { class: 'btn', onclick: close }, 'Zrušiť'), go];

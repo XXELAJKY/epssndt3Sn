@@ -145,6 +145,19 @@ public static partial class Api
             return res.Ok ? Results.Json(studies) : Err(res.Message, 502);
         });
 
+        // [ZMENA 0.5.0 SÉRIE] Zoznam sérií jedného štúdia (načíta sa až po rozbalení riadku).
+        sender.MapGet("/studies/series", async (HttpContext c, int pacsId, string studyUid, CancellationToken ct) =>
+        {
+            var u = Current(c, core)!;
+            if (!UidRx().IsMatch(studyUid ?? "")) return Err("Neplatný identifikátor štúdie.");
+            if (!cfg.AccessOf(u.Id).Any(a => a.PacsId == pacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
+            var pacs = cfg.PacsById(pacsId);
+            if (pacs is not { Active: true }) return Err("Zdroj nie je dostupný.");
+            var ae = cfg.GetSetting<GeneralSettings>("general").EffectiveAe;
+            var (res, series) = await DicomOps.FindSeriesAsync(new DicomPeer(pacs.Host, pacs.Port, pacs.Ae), ae, studyUid!, ct);
+            return res.Ok ? Results.Json(series) : Err(res.Message, 502);
+        });
+
         sender.MapGet("/recipients", (HttpContext c, int instance, string? q, string? filter) =>
         {
             var u = Current(c, core)!;
@@ -177,9 +190,17 @@ public static partial class Api
             if (rcp is null || !rcp.Active || !rcp.Accept) return Err("Príjemca nie je dostupný alebo neprijíma štúdie.");
             var addr = AddressResolver.Resolve(rcp, new InstanceNetwork(inst.Mode, inst.RouterHost, inst.RouterPort));
             if (!addr.Ok) return Err(addr.Error!);
-            var ids = d.StudyUids.Distinct().Select(s => cfg.EnqueueJob(u.Username, d.PacsId, d.InstanceId, rcp.Ae, s)).ToList();
+            var studies = d.StudyUids.Distinct().ToList();
+            var seriesBy = d.Series ?? [];
+            foreach (var (st, list) in seriesBy)
+            {
+                if (!studies.Contains(st)) return Err("Výber sérií sa týka štúdie, ktorá nie je vybraná.");
+                if (list is not { Count: > 0 and <= 1000 } || list.Any(x => !UidRx().IsMatch(x))) return Err("Neplatný výber sérií.");
+            }
+            var ids = studies.Select(s => cfg.EnqueueJob(u.Username, d.PacsId, d.InstanceId, rcp.Ae, s, seriesBy.TryGetValue(s, out var sl) ? sl.Distinct().ToList() : null)).ToList();
             core.Participants.TouchRecent(u.Username, d.InstanceId, rcp.Ae, DateTimeOffset.Now);
-            cfg.Audit(u.Username, "odoslanie-zaradené", d.InstanceId, $"AE {rcp.Ae} · {ids.Count} štúdií");
+            var partial = seriesBy.Count; var seriesTotal = seriesBy.Values.Sum(l => l.Distinct().Count());
+            cfg.Audit(u.Username, "odoslanie-zaradené", d.InstanceId, $"AE {rcp.Ae} · {ids.Count} štúdií" + (partial > 0 ? $", z toho {partial} s výberom sérií (spolu {seriesTotal} sérií)" : ""));
             core.Runner.Wake();
             return Results.Json(new { ok = true, sprava = $"Zaradených štúdií: {ids.Count}", ids });
         });
@@ -474,7 +495,7 @@ public sealed record LoginDto(string? Username, string? Password);
 public sealed record PasswordDto(string? Old, string? New);
 public sealed record StudySearchDto(int PacsId, string? PatientName, string? PatientId, string? DateFrom, string? DateTo, string? Modality, string? Accession);
 public sealed record FavDto(int Instance, string? Ae);
-public sealed record SendDto(int PacsId, int InstanceId, string? RecipientAe, List<string>? StudyUids, bool? Confirmed);
+public sealed record SendDto(int PacsId, int InstanceId, string? RecipientAe, List<string>? StudyUids, bool? Confirmed, Dictionary<string, List<string>>? Series = null);
 public sealed record CsvDto(string? Text);
 public sealed record ClearDto(bool IncludeManual, string? Confirm);
 public sealed record UserDto(int Id, string? Username, string? Display, string? Role, bool Active, string? Password, List<AccessPair>? Access);

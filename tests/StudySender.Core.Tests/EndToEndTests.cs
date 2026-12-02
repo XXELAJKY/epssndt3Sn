@@ -83,4 +83,69 @@ public class EndToEndTests : IDisposable
         c.SetAccess(u.Id, [new AccessPair(c.Pacs()[0].Id, c.Instances()[0].Id)]);
         Assert.True(c.HasAccess(u, c.Pacs()[0].Id, c.Instances()[0].Id));
     }
+
+    [Fact]
+    public async Task Job_WithSelectedSeries_SendsOnlyThoseSeries()
+    {
+        var pacsPort = FreePort(); var routerPort = FreePort();
+        var study = DicomUID.Generate().UID;
+        var uids = new List<string>();
+        TestPacsScp.Objects.Clear();
+        for (var i = 0; i < 4; i++)
+        {
+            var ser = DicomUID.Generate().UID; uids.Add(ser);
+            var ds = new DicomDataset { { DicomTag.SOPClassUID, DicomUID.SecondaryCaptureImageStorage }, { DicomTag.SOPInstanceUID, DicomUID.Generate() }, { DicomTag.StudyInstanceUID, study },
+                { DicomTag.SeriesInstanceUID, ser }, { DicomTag.PatientName, "TEST^PACIENT" }, { DicomTag.PatientID, "X1" }, { DicomTag.Modality, "OT" },
+                { DicomTag.Rows, (ushort)2 }, { DicomTag.Columns, (ushort)2 }, { DicomTag.BitsAllocated, (ushort)8 }, { DicomTag.BitsStored, (ushort)8 }, { DicomTag.HighBit, (ushort)7 },
+                { DicomTag.SamplesPerPixel, (ushort)1 }, { DicomTag.PixelRepresentation, (ushort)0 }, { DicomTag.PhotometricInterpretation, "MONOCHROME2" } };
+            ds.AddOrUpdate(new DicomOtherByte(DicomTag.PixelData, new byte[4]));
+            TestPacsScp.Objects.Add(ds);
+        }
+        using var pacsSrv = DicomServerFactory.Create<TestPacsScp>(pacsPort);
+        using var routerSrv = DicomServerFactory.Create<CacheScp>(routerPort);
+
+        using var db = new Db(":memory:");
+        var config = new ConfigStore(db);
+        using var pstore = ParticipantStore.Open(":memory:");
+        config.SetSetting("general", new GeneralSettings { CacheDir = Path.Combine(_tmp, "cache2"), StoreBatch = 2 });
+        config.SavePacs(new PacsSource(0, "PACS1", "127.0.0.1", pacsPort, "PACS1", true));
+        config.SaveInstance(new ServiceInstance(0, ServiceKind.Epacs, "ePACS služba 1", "", "127.0.0.1", routerPort, AddressMode.Fixed, null, 0, true));
+        var pacs = config.Pacs()[0]; var inst = config.Instances()[0];
+        new Sync.ParticipantService(pstore).AddManual(inst.Id, new ParticipantInput("RECIPIENT1", "Testovacia nemocnica", "Mesto"));
+
+        var finished = new TaskCompletionSource<TransferOutcome>();
+        var runner = new JobRunner(config, new TransferEngine(config, pstore), (_, o) => { finished.TrySetResult(o); return Task.CompletedTask; });
+        using var stop = new CancellationTokenSource();
+        var loop = runner.LoopAsync(stop.Token);
+        var id = config.EnqueueJob("tester", pacs.Id, inst.Id, "RECIPIENT1", study, [uids[1], uids[3]]);
+        Assert.Equal(new[] { uids[1], uids[3] }, config.Job(id)!.Series);
+        runner.Wake();
+
+        TransferOutcome outcome;
+        try { outcome = await finished.Task.WaitAsync(TimeSpan.FromSeconds(30)); }
+        catch (TimeoutException) { var j = config.Job(id)!; throw new Exception($"Úloha: {j.Status} / {j.Message} ({j.Sent}/{j.Total})"); }
+        stop.Cancel(); await loop;
+        Assert.True(outcome.Ok, outcome.Message);
+        Assert.Equal(2, outcome.Sent);
+        Assert.Contains("2 série", outcome.Message);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(CacheScp.CacheRoot, DicomOps.Safe(study))).Length);
+    }
+
+    [Fact]
+    public void Jobs_WithoutSeries_AndOldDatabase_Work()
+    {
+        var path = Path.Combine(_tmp, "old.db");
+        using (var raw = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            raw.Open();
+            using var cmd = raw.CreateCommand();
+            cmd.CommandText = "CREATE TABLE jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT NOT NULL, user_name TEXT NOT NULL, pacs_id INTEGER NOT NULL, instance_id INTEGER NOT NULL, recipient_ae TEXT NOT NULL, study_uid TEXT NOT NULL, status TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0, msg TEXT NOT NULL DEFAULT '', finished TEXT);";
+            cmd.ExecuteNonQuery();
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        using var db = new Db(path);
+        var config = new ConfigStore(db);   // doplní stĺpec series_uids
+        var id = config.EnqueueJob("tester", 1, 1, "AE1", "1.2.3");
+        Assert.Null(config.Job(id)!.Series);
+    }
 }

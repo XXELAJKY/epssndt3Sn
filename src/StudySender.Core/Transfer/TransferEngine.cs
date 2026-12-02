@@ -39,20 +39,22 @@ public sealed class TransferEngine(ConfigStore config, ParticipantStore particip
         var ae = string.IsNullOrWhiteSpace(inst.CallingAe) ? general.EffectiveAe : inst.CallingAe.Trim();
         var cacheRoot = string.IsNullOrWhiteSpace(general.CacheDir) ? Path.Combine(Path.GetTempPath(), "StudySenderCache") : general.CacheDir;
         var dir = Path.Combine(cacheRoot, $"job-{job.Id}");
+        var series = job.Series is { Count: > 0 } ? job.Series : null;   // null = celé štúdium
+        var what = series is null ? "" : $" ({series.Count} {(series.Count == 1 ? "séria" : series.Count < 5 ? "série" : "sérií")})";
         var source = new DicomPeer(pacs.Host, pacs.Port, pacs.Ae);
         var target = new DicomPeer(addr.Endpoint!.Host, addr.Endpoint.Port, recipient.Ae);
 
         try
         {
-            report("Prebieha", 0, 0, $"Sťahujem zo zdroja {pacs.Name}");
-            var (get, count) = await DicomOps.GetStudyAsync(source, general.EffectiveAe, job.StudyUid, dir, ct);
+            report("Prebieha", 0, 0, $"Sťahujem zo zdroja {pacs.Name}{what}");
+            var (get, count) = await DicomOps.GetStudyAsync(source, general.EffectiveAe, job.StudyUid, dir, series, ct);
             if (!get.Ok || count == 0)
             {
                 if (general.MoveScpPort > 0)
                 {
                     report("Prebieha", 0, 0, "C-GET zlyhal, skúšam C-MOVE");
                     var studyDir = Path.Combine(cacheRoot, DicomOps.Safe(job.StudyUid));
-                    var mv = await DicomOps.MoveStudyAsync(source, general.EffectiveAe, general.EffectiveAe, job.StudyUid, ct);
+                    var mv = await DicomOps.MoveStudyAsync(source, general.EffectiveAe, general.EffectiveAe, job.StudyUid, series, ct);
                     if (!mv.Ok) return Fail($"Sťahovanie zlyhalo. C-GET: {get.Message} C-MOVE: {mv.Message}");
                     if (Directory.Exists(studyDir)) { Directory.CreateDirectory(dir); foreach (var f in Directory.GetFiles(studyDir)) File.Move(f, Path.Combine(dir, Path.GetFileName(f)), true); Directory.Delete(studyDir, true); }
                 }
@@ -67,7 +69,7 @@ public sealed class TransferEngine(ConfigStore config, ParticipantStore particip
                 n => report("Prebieha", files.Length, n, $"C-STORE → {target.CalledAe}: {n}/{files.Length}"), ct);
             if (!store.Ok) return new TransferOutcome(false, $"C-STORE {target.CalledAe}: {store.Message}", files.Length, sent);
 
-            return new TransferOutcome(true, $"Odoslané: {sent} objektov príjemcovi {target.CalledAe}", files.Length, sent);
+            return new TransferOutcome(true, $"Odoslané: {sent} objektov{what} príjemcovi {target.CalledAe}", files.Length, sent);
         }
         catch (OperationCanceledException) { return Fail("Prenos bol zrušený."); }
         catch (Exception ex) { return Fail(DicomOps.Describe(ex)); }

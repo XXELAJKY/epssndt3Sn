@@ -26,6 +26,22 @@ public sealed class TestPacsScp : DicomService, IDicomServiceProvider, IDicomCFi
 
     public async IAsyncEnumerable<DicomCFindResponse> OnCFindRequestAsync(DicomCFindRequest request)
     {
+        if (request.Level == DicomQueryRetrieveLevel.Series)
+        {
+            var st = request.Dataset.GetString(DicomTag.StudyInstanceUID);
+            foreach (var g in Objects.Where(o => o.GetString(DicomTag.StudyInstanceUID) == st).GroupBy(o => o.GetString(DicomTag.SeriesInstanceUID)))
+            {
+                var ds = new DicomDataset
+                {
+                    { DicomTag.SeriesInstanceUID, g.Key }, { DicomTag.SeriesNumber, g.First().GetSingleValueOrDefault(DicomTag.SeriesNumber, "1") },
+                    { DicomTag.Modality, g.First().GetSingleValueOrDefault(DicomTag.Modality, "OT") }, { DicomTag.SeriesDescription, "Testovacia séria" },
+                    { DicomTag.NumberOfSeriesRelatedInstances, g.Count().ToString() },
+                };
+                yield return new DicomCFindResponse(request, DicomStatus.Pending) { Dataset = ds };
+            }
+            yield return new DicomCFindResponse(request, DicomStatus.Success);
+            yield break;
+        }
         foreach (var uid in Objects.Select(o => o.GetString(DicomTag.StudyInstanceUID)).Distinct())
         {
             var first = Objects.First(o => o.GetString(DicomTag.StudyInstanceUID) == uid);
@@ -44,7 +60,8 @@ public sealed class TestPacsScp : DicomService, IDicomServiceProvider, IDicomCFi
     public async IAsyncEnumerable<DicomCGetResponse> OnCGetRequestAsync(DicomCGetRequest request)
     {
         var uid = request.Dataset.GetString(DicomTag.StudyInstanceUID);
-        var items = Objects.Where(o => o.GetString(DicomTag.StudyInstanceUID) == uid).ToList();
+        var seriesFilter = request.Dataset.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, "");
+        var items = Objects.Where(o => o.GetString(DicomTag.StudyInstanceUID) == uid && (seriesFilter.Length == 0 || o.GetString(DicomTag.SeriesInstanceUID) == seriesFilter)).ToList();
         var ok = 0;
         foreach (var item in items)
         {
@@ -125,5 +142,32 @@ public class DicomTests : IDisposable
         Assert.True(gr.Ok, gr.Message);
         Assert.Equal(3, count);
         Assert.Equal(3, Directory.GetFiles(dir, "*.dcm").Length);
+    }
+
+    [Fact]
+    public async Task FindSeries_And_Get_OnlySelectedSeries()
+    {
+        var port = FreePort();
+        TestPacsScp.Objects.Clear();
+        var study = DicomUID.Generate().UID;
+        var serA = DicomUID.Generate().UID; var serB = DicomUID.Generate().UID; var serC = DicomUID.Generate().UID;
+        void Add(string series, int n) { var o = MakeObject(study, n); o.AddOrUpdate(DicomTag.SeriesInstanceUID, series); o.AddOrUpdate(DicomTag.SeriesNumber, "1"); TestPacsScp.Objects.Add(o); }
+        for (var i = 0; i < 3; i++) Add(serA, i);
+        for (var i = 0; i < 2; i++) Add(serB, 10 + i);
+        Add(serC, 20);
+        using var server = DicomServerFactory.Create<TestPacsScp>(port);
+        var peer = new DicomPeer("127.0.0.1", port, "PACS1");
+
+        var (fr, series) = await DicomOps.FindSeriesAsync(peer, "STUDYSENDER", study);
+        Assert.True(fr.Ok, fr.Message);
+        Assert.Equal(3, series.Count);
+        Assert.Equal(3, series.Single(x => x.SeriesUid == serA).Instances);
+        Assert.Equal(1, series.Single(x => x.SeriesUid == serC).Instances);
+
+        var dir = Path.Combine(_tmp, "getser");
+        var (gr, count) = await DicomOps.GetStudyAsync(peer, "STUDYSENDER", study, dir, [serA, serC]);
+        Assert.True(gr.Ok, gr.Message);
+        Assert.Equal(4, count);
+        Assert.Equal(4, Directory.GetFiles(dir, "*.dcm").Length);
     }
 }

@@ -9,6 +9,9 @@ namespace StudySender.Core.Dicom;
 public sealed record StudyInfo(string StudyUid, string PatientName, string PatientId, string BirthDate, string StudyDate,
     string Description, string Modalities, string Accession, int Instances);
 
+/// <summary>[ZMENA 0.5.0 SÉRIE] Séria v štúdiu. Počet objektov môže byť 0, ak ho PACS v odpovedi neuvedie.</summary>
+public sealed record SeriesInfo(string SeriesUid, int Number, string Modality, string Description, string BodyPart, int Instances);
+
 public sealed record StudyQuery(string? PatientName, string? PatientId, string? DateFrom, string? DateTo, string? Modality, string? Accession, int Max = 200);
 
 public sealed record DicomPeer(string Host, int Port, string CalledAe);
@@ -76,8 +79,44 @@ public static class DicomOps
         catch (Exception ex) { return (OpResult.Fail(Describe(ex)), list); }
     }
 
-    /// <summary>Stiahne štúdium do <paramref name="folder"/> cez C-GET. Vráti počet uložených objektov.</summary>
-    public static async Task<(OpResult Result, int Count)> GetStudyAsync(DicomPeer peer, string callingAe, string studyUid, string folder, CancellationToken ct = default)
+    /// <summary>Zoznam sérií jedného štúdia (C-FIND na úrovni SERIES).</summary>
+    public static async Task<(OpResult Result, List<SeriesInfo> Series)> FindSeriesAsync(DicomPeer peer, string callingAe, string studyUid, CancellationToken ct = default)
+    {
+        var list = new List<SeriesInfo>();
+        try
+        {
+            var req = new DicomCFindRequest(DicomQueryRetrieveLevel.Series);
+            var ds = req.Dataset;
+            ds.AddOrUpdate(DicomTag.StudyInstanceUID, studyUid);
+            ds.AddOrUpdate(DicomTag.SeriesInstanceUID, "");
+            ds.AddOrUpdate(DicomTag.SeriesNumber, "");
+            ds.AddOrUpdate(DicomTag.Modality, "");
+            ds.AddOrUpdate(DicomTag.SeriesDescription, "");
+            ds.AddOrUpdate(DicomTag.BodyPartExamined, "");
+            ds.AddOrUpdate(DicomTag.NumberOfSeriesRelatedInstances, "");
+            req.OnResponseReceived = (_, r) =>
+            {
+                if (r.Status != DicomStatus.Pending || r.Dataset is null) return;
+                var d = r.Dataset;
+                list.Add(new SeriesInfo(d.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, ""), d.GetSingleValueOrDefault(DicomTag.SeriesNumber, 0),
+                    d.GetSingleValueOrDefault(DicomTag.Modality, ""), d.GetSingleValueOrDefault(DicomTag.SeriesDescription, ""),
+                    d.GetSingleValueOrDefault(DicomTag.BodyPartExamined, ""), d.GetSingleValueOrDefault(DicomTag.NumberOfSeriesRelatedInstances, 0)));
+            };
+            var client = Client(peer, callingAe);
+            await client.AddRequestAsync(req);
+            await client.SendAsync(ct);
+            var rows = list.Where(x => x.SeriesUid.Length > 0).OrderBy(x => x.Number).ThenBy(x => x.SeriesUid, StringComparer.Ordinal).ToList();
+            return (OpResult.Success($"Nájdených sérií: {rows.Count}"), rows);
+        }
+        catch (Exception ex) { return (OpResult.Fail(Describe(ex)), list); }
+    }
+
+    /// <summary>
+    /// Stiahne štúdium do <paramref name="folder"/> cez C-GET. Ak je zadaný <paramref name="seriesUids"/>, stiahnu sa len tieto série
+    /// (jeden C-GET na sériu). Vráti počet uložených objektov.
+    /// </summary>
+    public static async Task<(OpResult Result, int Count)> GetStudyAsync(DicomPeer peer, string callingAe, string studyUid, string folder,
+        IReadOnlyList<string>? seriesUids = null, CancellationToken ct = default)
     {
         Directory.CreateDirectory(folder);
         var count = 0;
@@ -92,26 +131,41 @@ public static class DicomOps
                 Interlocked.Increment(ref count);
                 return new DicomCStoreResponse(req, DicomStatus.Success);
             };
-            DicomStatus? last = null;
-            var get = new DicomCGetRequest(studyUid) { OnResponseReceived = (_, r) => { if (r.Status != DicomStatus.Pending) last = r.Status; } };
-            await client.AddRequestAsync(get);
+            DicomStatus? bad = null;
+            void Final(DicomCGetResponse r)
+            {
+                if (r.Status == DicomStatus.Pending) return;
+                if (r.Status != DicomStatus.Success && r.Status.State != DicomState.Warning) bad ??= r.Status;
+            }
+            if (seriesUids is { Count: > 0 })
+                foreach (var se in seriesUids) await client.AddRequestAsync(new DicomCGetRequest(studyUid, se) { OnResponseReceived = (_, r) => Final(r) });
+            else await client.AddRequestAsync(new DicomCGetRequest(studyUid) { OnResponseReceived = (_, r) => Final(r) });
             await client.SendAsync(ct);
-            if (count > 0 && (last is null || last == DicomStatus.Success || last.State == DicomState.Warning)) return (OpResult.Success($"Stiahnutých objektov: {count}"), count);
-            return (OpResult.Fail(count == 0 ? "C-GET nevrátil žiadne objekty." : $"C-GET skončil so stavom {last?.Code}."), count);
+            if (count > 0 && bad is null) return (OpResult.Success($"Stiahnutých objektov: {count}"), count);
+            return (OpResult.Fail(count == 0 ? "C-GET nevrátil žiadne objekty." : $"C-GET skončil so stavom {St(bad)}."), count);
         }
         catch (Exception ex) { return (OpResult.Fail(Describe(ex)), count); }
     }
 
     /// <summary>Záloha: C-MOVE na náš AE. Objekty príjme <see cref="CacheScp"/> do priečinka podľa Study UID.</summary>
-    public static async Task<OpResult> MoveStudyAsync(DicomPeer peer, string callingAe, string destinationAe, string studyUid, CancellationToken ct = default)
+    public static async Task<OpResult> MoveStudyAsync(DicomPeer peer, string callingAe, string destinationAe, string studyUid,
+        IReadOnlyList<string>? seriesUids = null, CancellationToken ct = default)
     {
         try
         {
             var client = Client(peer, callingAe);
-            DicomStatus? last = null;
-            await client.AddRequestAsync(new DicomCMoveRequest(destinationAe, studyUid) { OnResponseReceived = (_, r) => { if (r.Status != DicomStatus.Pending) last = r.Status; } });
+            DicomStatus? bad = null; var answered = 0;
+            void Final(DicomCMoveResponse r)
+            {
+                if (r.Status == DicomStatus.Pending) return;
+                answered++;
+                if (r.Status != DicomStatus.Success && r.Status.State != DicomState.Warning) bad ??= r.Status;
+            }
+            if (seriesUids is { Count: > 0 })
+                foreach (var se in seriesUids) await client.AddRequestAsync(new DicomCMoveRequest(destinationAe, studyUid, se) { OnResponseReceived = (_, r) => Final(r) });
+            else await client.AddRequestAsync(new DicomCMoveRequest(destinationAe, studyUid) { OnResponseReceived = (_, r) => Final(r) });
             await client.SendAsync(ct);
-            return last == DicomStatus.Success || last?.State == DicomState.Warning ? OpResult.Success("C-MOVE dokončený.") : OpResult.Fail($"C-MOVE skončil so stavom {St(last)}.");
+            return bad is null && answered > 0 ? OpResult.Success("C-MOVE dokončený.") : OpResult.Fail($"C-MOVE skončil so stavom {St(bad)}.");
         }
         catch (Exception ex) { return OpResult.Fail(Describe(ex)); }
     }

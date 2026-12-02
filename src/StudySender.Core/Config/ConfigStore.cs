@@ -19,7 +19,7 @@ public sealed record ServiceInstance(int Id, ServiceKind Kind, string Name, stri
 public sealed record AppUser(int Id, string Username, string Display, string Role, string Source, bool Active, DateTimeOffset? LastLogin);
 public sealed record AccessPair(int PacsId, int InstanceId);
 public sealed record JobRow(long Id, DateTimeOffset Created, string User, int PacsId, int InstanceId, string RecipientAe, string StudyUid,
-    string Status, int Total, int Sent, string Message, DateTimeOffset? Finished);
+    string Status, int Total, int Sent, string Message, DateTimeOffset? Finished, IReadOnlyList<string>? Series = null);
 internal sealed record LoginRow(int Id, string? Pw, bool Active, string Src);
 public sealed record AuditRow(long Id, DateTimeOffset Time, string User, string Action, int? InstanceId, string Detail);
 
@@ -47,6 +47,9 @@ public sealed class ConfigStore
               sent INTEGER NOT NULL DEFAULT 0, msg TEXT NOT NULL DEFAULT '', finished TEXT);
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT NOT NULL, user_name TEXT NOT NULL, action TEXT NOT NULL, instance_id INTEGER, detail TEXT NOT NULL DEFAULT '');
             """);
+        // [ZMENA 0.5.0 SÉRIE] Starší databázy nemajú stĺpec s vybranými sériami – doplní sa.
+        if (!_db.Query("PRAGMA table_info(jobs)", r => r.GetString(1)).Contains("series_uids"))
+            _db.Exec("ALTER TABLE jobs ADD COLUMN series_uids TEXT");
     }
 
     // ---------- nastavenia (JSON) ----------
@@ -225,14 +228,17 @@ public sealed class ConfigStore
 
     // ---------- fronta úloh ----------
 
-    private const string JobCols = "id,created,user_name,pacs_id,instance_id,recipient_ae,study_uid,status,total,sent,msg,finished";
+    private const string JobCols = "id,created,user_name,pacs_id,instance_id,recipient_ae,study_uid,status,total,sent,msg,finished,series_uids";
     private static JobRow ReadJob(SqliteDataReader r) => new(r.GetInt64(0), DateTimeOffset.Parse(r.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
         r.GetString(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5), r.GetString(6), r.GetString(7), r.GetInt32(8), r.GetInt32(9), r.GetString(10),
-        r.IsDBNull(11) ? null : DateTimeOffset.Parse(r.GetString(11), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+        r.IsDBNull(11) ? null : DateTimeOffset.Parse(r.GetString(11), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+        r.IsDBNull(12) || r.GetString(12).Length == 0 ? null : r.GetString(12).Split(',', StringSplitOptions.RemoveEmptyEntries));
 
-    public long EnqueueJob(string user, int pacsId, int instanceId, string recipientAe, string studyUid) =>
-        _db.Insert("INSERT INTO jobs(created,user_name,pacs_id,instance_id,recipient_ae,study_uid,status) VALUES($t,$u,$p,$i,$a,$s,'Čaká')",
-            ("$t", _now().ToString("o", CultureInfo.InvariantCulture)), ("$u", user), ("$p", pacsId), ("$i", instanceId), ("$a", recipientAe), ("$s", studyUid));
+    /// <param name="seriesUids">Ak je zadané, odošlú sa len tieto série štúdia; inak celé štúdium.</param>
+    public long EnqueueJob(string user, int pacsId, int instanceId, string recipientAe, string studyUid, IReadOnlyList<string>? seriesUids = null) =>
+        _db.Insert("INSERT INTO jobs(created,user_name,pacs_id,instance_id,recipient_ae,study_uid,status,series_uids) VALUES($t,$u,$p,$i,$a,$s,'Čaká',$se)",
+            ("$t", _now().ToString("o", CultureInfo.InvariantCulture)), ("$u", user), ("$p", pacsId), ("$i", instanceId), ("$a", recipientAe), ("$s", studyUid),
+            ("$se", seriesUids is { Count: > 0 } ? string.Join(',', seriesUids) : null));
 
     public JobRow? Job(long id) => _db.One($"SELECT {JobCols} FROM jobs WHERE id=$i", ReadJob, ("$i", id));
     public JobRow? NextWaiting() => _db.One($"SELECT {JobCols} FROM jobs WHERE status='Čaká' ORDER BY id LIMIT 1", ReadJob);

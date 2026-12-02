@@ -64,3 +64,9 @@ tr.sel td{background:#E3F3F6}
 .support{display:flex;gap:24px;align-items:center}.support img{border:1px solid var(--line);border-radius:12px;padding:8px;background:#fff}
 .supportlink{font-size:16px;color:var(--acc-d)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chip{padding:4px 12px;border-radius:999px;background:#E3F1F4;border:1px solid #B6D8DF;color:var(--navy);font-size:12px;font-weight:600}
+
+.exp{width:26px;height:26px;border:1px solid #C9D3DE;border-radius:6px;background:#fff;color:var(--acc-d);cursor:pointer;font-size:14px;line-height:1;vertical-align:middle}
+.exp:hover{background:#E3F3F6}
+tr.ser td{background:#F8FAFC;border-top:1px dashed #E3E8EE;font-size:13px}
+tr.ser.sel td{background:#E3F3F6}
+.sername{padding-left:28px;color:var(--navy)}
