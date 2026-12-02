@@ -166,7 +166,7 @@ VIEWS.odoslat = main => {
     catch (e) { info.textContent = ''; toast(e.message, true); q.studies = []; }
     drawStudies(); drawSend();
   };
-  main.append(card('Hľadanie štúdií', [h('div', { class: 'row' }, field('Meno pacienta', f.name), field('ID pacienta', f.id), field('Od', f.from, 's'), field('Do', f.to, 's'), field('Modalita', f.mod, 's'), field('Accession', f.acc, 's'),
+  main.append(card('1 · Štúdie na odoslanie', [h('div', { class: 'row' }, field('Meno pacienta', f.name), field('ID pacienta', f.id), field('Od', f.from, 's'), field('Do', f.to, 's'), field('Modalita', f.mod, 's'), field('Accession', f.acc, 's'),
     h('button', { class: 'btn pri', onclick: search }, 'Hľadať')), info, tbl]));
 
   // príjemca
@@ -186,7 +186,7 @@ VIEWS.odoslat = main => {
   const drawPills = () => pills.replaceChildren(...[['all', 'Všetci'], ['fav', 'Obľúbení'], ['recent', 'Naposledy']].map(([k, t]) => h('span', { class: 'pill' + (q.filter === k ? ' on' : ''), onclick: () => { q.filter = k; drawPills(); loadRcp(); } }, t)));
   let tm; rq.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(loadRcp, 250); });
   drawPills();
-  main.append(card('Príjemca', [rq, pills, list]));
+  main.append(card('2 · Príjemca', [rq, pills, list]));
 
   const send = h('div', {});
   const drawSend = () => {
