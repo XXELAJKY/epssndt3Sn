@@ -50,7 +50,7 @@ public static partial class Api
         {
             var u = Current(c, core);
             var support = conf["About:SupportUrl"]; if (support is not null && !(Uri.TryCreate(support, UriKind.Absolute, out var su) && su.Scheme == "https")) support = null; var supportText = conf["About:SupportText"]; if (supportText is { Length: > 120 }) supportText = supportText[..120];
-            return Results.Json(new { host = Environment.MachineName, supportUrl = support, supportText, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
+            return Results.Json(new { host = Environment.MachineName, supportUrl = support, supportText, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role, lang = cfg.UserLang(u.Id) } });
         });
 
         api.MapPost("/setup", (HttpContext c, SetupDto d) =>
@@ -131,6 +131,9 @@ public static partial class Api
             if (r.Ok) cfg.Audit(u.Username, "zmena-hesla", null, "");
             return Op(r);
         });
+
+        // [ZMENA 0.6.0 JAZYKY] Používateľ si môže zmeniť vlastný jazyk rozhrania.
+        user.MapPost("/me/lang", (HttpContext c, LangDto d) => Op(cfg.SetUserLang(Current(c, core)!.Id, d.Lang)));
 
         // ---------- prístup a odosielanie ----------
         user.MapGet("/me/access", (HttpContext c) =>
@@ -350,11 +353,11 @@ public static partial class Api
         });
 
         // --- používatelia ---
-        admin.MapGet("/users", () => Results.Json(cfg.Users().Select(u => new { user = u, access = cfg.AccessOf(u.Id) })));
+        admin.MapGet("/users", () => Results.Json(cfg.Users().Select(u => new { user = u, access = cfg.AccessOf(u.Id), lang = cfg.UserLang(u.Id) })));
         admin.MapPost("/users", (HttpContext c, UserDto d) =>
         {
             var r = cfg.SaveUser(new AppUser(d.Id, d.Username ?? "", d.Display ?? "", d.Role ?? "", d.Id == 0 ? "local" : (cfg.UserById(d.Id)?.Source ?? "local"), d.Active, null), d.Password);
-            if (r.Ok) { var id = d.Id != 0 ? d.Id : cfg.UserByName(d.Username ?? "")!.Id; if (d.Access is not null) cfg.SetAccess(id, d.Access); cfg.Audit(Who(c), "používateľ-uložený", null, d.Username ?? ""); }
+            if (r.Ok) { var id = d.Id != 0 ? d.Id : cfg.UserByName(d.Username ?? "")!.Id; if (d.Access is not null) cfg.SetAccess(id, d.Access); if (d.Lang is not null) cfg.SetUserLang(id, d.Lang); cfg.Audit(Who(c), "používateľ-uložený", null, d.Username ?? ""); }
             return Op(r);
         });
         admin.MapDelete("/users/{id:int}", (HttpContext c, int id) => { var r = cfg.DeleteUser(id); if (r.Ok) cfg.Audit(Who(c), "používateľ-zmazaný", null, $"#{id}"); return Op(r); });
@@ -510,7 +513,8 @@ public sealed record FavDto(int Instance, string? Ae);
 public sealed record SendDto(int PacsId, int InstanceId, string? RecipientAe, List<string>? StudyUids, bool? Confirmed, Dictionary<string, List<string>>? Series = null);
 public sealed record CsvDto(string? Text);
 public sealed record ClearDto(bool IncludeManual, string? Confirm);
-public sealed record UserDto(int Id, string? Username, string? Display, string? Role, bool Active, string? Password, List<AccessPair>? Access);
+public sealed record UserDto(int Id, string? Username, string? Display, string? Role, bool Active, string? Password, List<AccessPair>? Access, string? Lang = null);
+public sealed record LangDto(string? Lang);
 public sealed record SmtpTestDto(SmtpSettings? Settings, string? To);
 public sealed record PfxDto(string? FileName, string? DataBase64, string? Password);
 public sealed record HostDto(string? Hostname, List<string>? Dns);

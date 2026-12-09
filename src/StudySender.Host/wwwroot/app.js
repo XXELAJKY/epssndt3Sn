@@ -16,9 +16,9 @@ function h(tag, props, ...kids) {
     else if (k === 'value') e.value = v;
     else if (k === 'checked') e.checked = !!v;
     else if (k === 'disabled') e.disabled = !!v;
-    else e.setAttribute(k, v === true ? '' : v);
+    else e.setAttribute(k, v === true ? '' : (k === 'placeholder' || k === 'title' || k === 'aria-label') ? tr(v) : v);
   }
-  for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : document.createTextNode(tr(String(c))));
   return e;
 }
 const $ = s => document.querySelector(s);
@@ -28,10 +28,10 @@ async function api(method, url, body, raw) {
   if (raw !== undefined) { opt.body = raw; }
   else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   const r = await fetch('/api' + url, opt);
-  if (r.status === 401 && url !== '/login') { S.user = null; render(); throw new Error('Prihlásenie vypršalo.'); }
+  if (r.status === 401 && url !== '/login') { S.user = null; render(); throw new Error(tr('Prihlásenie vypršalo.')); }
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json() : await r.text();
-  if (!r.ok) throw new Error((data && data.chyba) || 'Chyba ' + r.status);
+  if (!r.ok) throw new Error(tr((data && data.chyba) || 'Chyba ') + (data && data.chyba ? '' : r.status));
   return data;
 }
 const act = async (p, okMsg) => { try { const r = await p; toast(okMsg || (r && r.sprava) || 'Hotovo.'); return r; } catch (e) { toast(e.message, true); return null; } };
@@ -48,7 +48,7 @@ function modal(title, body, buttons) {
   document.body.append(bg); return close;
 }
 const fmtDate = d => !d ? '' : /^\d{8}$/.test(d) ? `${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}` : d;
-const fmtTime = t => t ? new Date(t).toLocaleString('sk-SK') : '';
+const fmtTime = t => t ? new Date(t).toLocaleString(fmtLocale()) : '';
 const pname = n => (n || '').replace(/\^/g, ' ').trim();
 const field = (label, input, cls) => h('label', { class: 'f ' + (cls || '') }, h('span', { class: 'lb' }, label), input);
 const inp = (v, p) => h('input', { class: 'in', value: v ?? '', ...(p || {}) });
@@ -73,8 +73,12 @@ const NAV = [   // [id, názov, viditeľnosť, skupina] – poradie a názvy pod
 const VIEWS = {};
 const route = () => (location.hash.slice(1) || 'odoslat');
 
+const langSelect = onpick => { const s = h('select', { class: 'ah-lang', 'aria-label': 'Jazyk', title: 'Jazyk' }, I18N.langs.map(([c, n]) => h('option', { value: c }, n))); s.value = I18N.cur; s.addEventListener('change', () => onpick(s.value)); return s; };
+
 async function boot() {
   try { S.state = await api('GET', '/state'); S.user = S.state.user; } catch { S.state = { setup: false }; }
+  // [ZMENA 0.6.0 JAZYKY] Jazyk pridelený používateľovi má prednosť; ak ešte nemá, uloží sa mu aktuálny výber z prihlasovacej stránky.
+  if (S.user) { if (S.user.lang) I18N.set(S.user.lang); else api('POST', '/me/lang', { lang: I18N.cur }).catch(() => { }); }
   if (S.user) { try { S.access = await api('GET', '/me/access'); } catch { S.access = []; } }
   render();
 }
@@ -94,8 +98,9 @@ function render() {
   root.append(h('div', { class: 'shell' },
     h('header', { class: 'apphead' }, logo(), h('div', {}, h('div', { class: 'ah-name' }, 'Via.Imagia'), h('div', { class: 'ah-sub' }, 'Teleradiology Gateway')),
       h('span', { style: 'flex:1' }),
-      h('span', { class: 'ah-pill' }, h('i', { class: 'dot ok' }), `Služba beží${S.state.port ? ' · port ' + S.state.port : ''}`),
-      h('span', { class: 'ah-user' }, `${S.user.username || S.user.display} · ${S.user.role}`),
+      h('span', { class: 'ah-pill' }, h('i', { class: 'dot ok' }), tr('Služba beží') + (S.state.port ? ' · ' + tr('port') + ' ' + S.state.port : '')),
+      h('span', { class: 'ah-user' }, `${S.user.username || S.user.display} · ${tr(S.user.role)}`),
+      langSelect(async l => { I18N.set(l); try { await api('POST', '/me/lang', { lang: l }); } catch { } render(); }),
       h('button', { class: 'ah-link', onclick: changePassword }, 'Zmeniť heslo'),
       h('button', { class: 'ah-link', onclick: async () => { await api('POST', '/logout'); S.user = null; render(); } }, 'Odhlásiť')),
     h('div', { class: 'body' },
@@ -110,14 +115,15 @@ function render() {
 
 function loginView() {
   const setup = S.state.setup;
-  const code = inp('', { autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX' }), u = inp('', { autocomplete: 'username', autofocus: true }), p = inp('', { type: 'password', autocomplete: setup ? 'new-password' : 'current-password' });
+  const dr = S.draft || {}; S.draft = null;   // pri zmene jazyka sa vyplnené polia zachovajú
+  const code = inp(dr.code || '', { autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX' }), u = inp(dr.u || '', { autocomplete: 'username', autofocus: true }), p = inp(dr.p || '', { type: 'password', autocomplete: setup ? 'new-password' : 'current-password' });
   const err = h('div', { class: 'err' });
   const go = async () => {
     err.textContent = '';
     try {
       if (setup) await api('POST', '/setup', { username: u.value, display: u.value, password: p.value, code: code.value });
       const r = await api('POST', '/login', { username: u.value, password: p.value });
-      S.user = r.user; S.state = await api('GET', '/state'); S.access = await api('GET', '/me/access'); location.hash = ''; render();
+      S.user = r.user; S.state = await api('GET', '/state'); S.user = S.state.user; if (S.user && S.user.lang) I18N.set(S.user.lang); else if (S.user) api('POST', '/me/lang', { lang: I18N.cur }).catch(() => { }); S.access = await api('GET', '/me/access'); location.hash = ''; render();
     } catch (e) { err.textContent = e.message; }
   };
   // [ZMENA 0.5.12 PRIHLÁSENIE] Prihlasovacia karta v štýle Via.Deporto: tmavá hlavička s logom, polia, tlačidlo na celú šírku, pätička so serverom.
@@ -125,7 +131,7 @@ function loginView() {
   [['15', '15', '9', 'none', '#fff', '4'], ['15', '15', '5', '#0A9BB0'], ['23', '7', '3', '#E6007E']].forEach(([cx, cy, r, fill, st, sw]) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', r); c.setAttribute('fill', fill); if (st) { c.setAttribute('stroke', st); c.setAttribute('stroke-width', sw); } lg.append(c); });
   const go2 = () => go();
   return h('div', { class: 'loginwrap' }, h('div', { class: 'logincard' },
-    h('div', { class: 'lc-head' }, lg, h('div', {}, h('div', { class: 'lc-name' }, 'Via.Imagia'), h('div', { class: 'lc-sub' }, 'Teleradiology Gateway'))),
+    h('div', { class: 'lc-head' }, lg, h('div', { style: 'flex:1' }, h('div', { class: 'lc-name' }, 'Via.Imagia'), h('div', { class: 'lc-sub' }, 'Teleradiology Gateway')), langSelect(l => { S.draft = { code: code.value, u: u.value, p: p.value }; I18N.set(l); render(); })),
     h('form', { class: 'lc-body', onsubmit: e => { e.preventDefault(); go2(); } },
       h('h2', {}, setup ? 'Prvé spustenie – vytvorenie správcu' : 'Prihlásenie'),
       h('p', { class: 'lc-lead' }, setup ? 'Kód nájdete na serveri v súbore setup-code.txt v priečinku s údajmi služby (predvolene C:\\ProgramData\\StudySender). Heslo musí mať aspoň 10 znakov.' : 'Prihláste sa účtom služby alebo doménovým účtom (LDAP).'),
@@ -216,7 +222,7 @@ VIEWS.odoslat = main => {
       on ? q.picked.add(uid) : q.picked.delete(uid); drawStudies(); drawSend(); } });
     cb.indeterminate = partial(e);
     const exp = h('button', { class: 'exp', 'aria-expanded': String(open), 'aria-label': open ? 'Skryť série' : 'Zobraziť série', title: open ? 'Skryť série' : 'Zobraziť série a vybrať len niektoré', onclick: () => toggleOpen(s) }, open ? '▾' : '▸');
-    const badge = partial(e) ? h('span', { class: 'pill on', style: 'margin-left:8px;cursor:default', title: 'Odošle sa len časť sérií' }, `${e.picked.size}/${e.list.length} sérií`) : null;
+    const badge = partial(e) ? h('span', { class: 'pill on', style: 'margin-left:8px;cursor:default', title: 'Odošle sa len časť sérií' }, T('{a}/{b} sérií', { a: e.picked.size, b: e.list.length })) : null;
     const rows = [h('tr', { class: q.picked.has(uid) ? 'sel' : '' }, h('td', {}, cb), h('td', {}, exp, ' ', pname(s.patientName), badge), h('td', { class: 'mono' }, s.patientId), h('td', {}, fmtDate(s.studyDate)), h('td', {}, s.description), h('td', {}, s.modalities), h('td', {}, s.instances || ''))];
     if (open) {
       if (!e || e.state === 'loading') rows.push(h('tr', { class: 'ser' }, h('td', {}), h('td', { colspan: 6, class: 'muted' }, 'Načítavam série…')));
@@ -228,8 +234,8 @@ VIEWS.odoslat = main => {
         for (const se of e.list) {
           const on = e.picked.has(se.seriesUid);
           rows.push(h('tr', { class: 'ser' + (on ? ' sel' : '') },
-            h('td', {}, h('input', { type: 'checkbox', checked: on, 'aria-label': `Vybrať sériu ${se.number}`, onchange: ev => { ev.target.checked ? e.picked.add(se.seriesUid) : e.picked.delete(se.seriesUid); syncStudy(uid); drawStudies(); drawSend(); } })),
-            h('td', { class: 'sername' }, `Séria ${se.number || '–'}`), h('td', {}, ''), h('td', {}, ''), h('td', {}, [se.description, se.bodyPart].filter(Boolean).join(' · ')), h('td', {}, se.modality), h('td', {}, se.instances || '')));
+            h('td', {}, h('input', { type: 'checkbox', checked: on, 'aria-label': T('Vybrať sériu {a}', { a: se.number }), onchange: ev => { ev.target.checked ? e.picked.add(se.seriesUid) : e.picked.delete(se.seriesUid); syncStudy(uid); drawStudies(); drawSend(); } })),
+            h('td', { class: 'sername' }, T('Séria {a}', { a: se.number || '–' })), h('td', {}, ''), h('td', {}, ''), h('td', {}, [se.description, se.bodyPart].filter(Boolean).join(' · ')), h('td', {}, se.modality), h('td', {}, se.instances || '')));
         }
       }
     }
@@ -239,7 +245,7 @@ VIEWS.odoslat = main => {
     tbl.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['', 'Pacient', 'ID', 'Dátum', 'Popis', 'Mod.', 'Objekty'].map(t => h('th', {}, t)))),
       h('tbody', {}, q.studies.flatMap(studyRow))));
     const parts = Object.keys(seriesPayload()).length;
-    info.textContent = q.studies.length ? `Nájdených štúdií: ${q.studies.length}, vybraných: ${q.picked.size}` + (parts ? ` (z toho ${parts} len s výberom sérií)` : '') : '';
+    info.textContent = q.studies.length ? T('Nájdených štúdií: {a}, vybraných: {b}', { a: q.studies.length, b: q.picked.size }) + (parts ? ' ' + T('(z toho {a} len s výberom sérií)', { a: parts }) : '') : '';
   };
   const search = async () => {
     q.picked.clear(); q.ser = {}; info.textContent = 'Hľadám…';
@@ -261,7 +267,7 @@ VIEWS.odoslat = main => {
         h('tbody', {}, r.rows.map(x => h('tr', { class: q.rcp?.ae === x.ae ? 'sel' : '', style: 'cursor:pointer', onclick: () => { q.rcp = x; loadRcp(); drawSend(); } },
           h('td', {}, h('button', { class: 'star' + (x.favorite ? ' on' : ''), 'aria-label': 'Obľúbený', onclick: async e => { e.stopPropagation(); await api('POST', '/recipients/favorite', { instance: q.inst, ae: x.ae }); loadRcp(); } }, '★')),
           h('td', {}, x.name), h('td', {}, x.city), h('td', { class: 'mono' }, x.ae))))) : h('div', { class: 'muted', style: 'padding:12px' }, q.filter === 'all' && rq.value.trim().length < 2 ? 'Zadajte aspoň 2 znaky.' : 'Nenašiel sa žiadny príjemca.'));
-      if (r.truncated) list.append(h('div', { class: 'muted', style: 'padding:8px 12px' }, `Zobrazených prvých 200 z ${r.total}. Spresnite hľadanie.`));
+      if (r.truncated) list.append(h('div', { class: 'muted', style: 'padding:8px 12px' }, T('Zobrazených prvých 200 z {a}. Spresnite hľadanie.', { a: r.total })));
     } catch (e) { toast(e.message, true); }
   };
   const drawPills = () => pills.replaceChildren(...[['all', 'Všetci'], ['fav', 'Obľúbení'], ['recent', 'Naposledy']].map(([k, t]) => h('span', { class: 'pill' + (q.filter === k ? ' on' : ''), onclick: () => { q.filter = k; drawPills(); loadRcp(); } }, t)));
@@ -273,15 +279,15 @@ VIEWS.odoslat = main => {
   const drawSend = () => {
     const n = q.picked.size, ok = n > 0 && q.rcp;
     const sp = seriesPayload(), k = Object.keys(sp).length, m = Object.values(sp).reduce((a, l) => a + l.length, 0);
-    const extra = k ? ` (z toho ${k} s výberom ${m} ${m === 1 ? 'série' : m < 5 ? 'sérií' : 'sérií'})` : '';
-    send.replaceChildren(h('div', { class: 'sentence' }, ok ? `Odoslať ${n} ${n === 1 ? 'štúdium' : n < 5 ? 'štúdie' : 'štúdií'}${extra} príjemcovi ${q.rcp.name} (${q.rcp.ae}) cez ${insts.find(i => i[0] === q.inst)[1]}.` : 'Vyberte štúdie a príjemcu.'),
+    const extra = k ? ' ' + T('(z toho {k} s výberom {m} {w})', { k, m, w: plural(m, 'série', 'sérií', 'sérií') }) : '';
+    send.replaceChildren(h('div', { class: 'sentence' }, ok ? T('Odoslať {n} {w}{extra} príjemcovi {name} ({ae}) cez {svc}.', { n, w: plural(n, 'štúdium', 'štúdie', 'štúdií'), extra, name: q.rcp.name, ae: q.rcp.ae, svc: insts.find(i => i[0] === q.inst)[1] }) : 'Vyberte štúdie a príjemcu.'),
       h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn pri', disabled: !ok, onclick: confirmSend }, 'Odoslať…')));
   };
   const confirmSend = () => {
     const cb = h('input', { type: 'checkbox', id: 'cf' });
     const rows = [['Služba', insts.find(i => i[0] === q.inst)[1]], ['Zdroj', pacsList.find(a => a.pacsId === q.pacs).pacs], ['Príjemca', q.rcp.name], ['AE Title', q.rcp.ae], ['Mesto', q.rcp.city || '–'], ['Počet štúdií', q.picked.size]];
     const sp = seriesPayload(), kk = Object.keys(sp).length;
-    if (kk) rows.push(['Výber sérií', `${kk} ${kk === 1 ? 'štúdium' : 'štúdií'} čiastočne – spolu ${Object.values(sp).reduce((a, l) => a + l.length, 0)} sérií (ostatné série sa neodošlú)`]);
+    if (kk) rows.push(['Výber sérií', T('{k} {w} čiastočne – spolu {s} sérií (ostatné série sa neodošlú)', { k: kk, w: plural(kk, 'štúdium', 'štúdie', 'štúdií'), s: Object.values(sp).reduce((a, l) => a + l.length, 0) })]);
     modal('Potvrdenie odoslania', [h('div', { class: 'kv' }, rows.map(([k, v]) => [h('span', { class: 'muted' }, k), h('b', {}, v)])),
       h('label', { style: 'display:flex;gap:8px;align-items:flex-start' }, cb, h('span', {}, 'Overil(a) som príjemcu – názov, mesto a AE Title zodpovedajú zamýšľanému adresátovi.'))], close => {
       const go = h('button', { class: 'btn pri', disabled: true, onclick: async () => {

@@ -65,6 +65,23 @@ public class EndToEndTests : IDisposable
     }
 
     [Fact]
+    public void User_Language_IsPerUser_AndValidated()
+    {
+        using var db = new Db(":memory:");
+        var c = new ConfigStore(db);
+        c.SaveUser(new AppUser(0, "a", "A", Roles.Admin, "local", true, null), "dlhe-heslo-123");
+        c.SaveUser(new AppUser(0, "b", "B", Roles.Doctor, "local", true, null), "dlhe-heslo-123");
+        var a = c.UserByName("a")!; var b = c.UserByName("b")!;
+        Assert.Null(c.UserLang(a.Id));
+        Assert.True(c.SetUserLang(a.Id, "de").Ok);
+        Assert.True(c.SetUserLang(b.Id, "hu").Ok);
+        Assert.Equal("de", c.UserLang(a.Id)); Assert.Equal("hu", c.UserLang(b.Id));
+        Assert.False(c.SetUserLang(a.Id, "xx").Ok);
+        Assert.Equal("de", c.UserLang(a.Id));
+        Assert.True(c.SetUserLang(a.Id, null).Ok); Assert.Null(c.UserLang(a.Id));
+    }
+
+    [Fact]
     public void ConfigStore_Users_Access_Passwords()
     {
         using var db = new Db(":memory:");

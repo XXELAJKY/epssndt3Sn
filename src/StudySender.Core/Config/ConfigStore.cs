@@ -50,6 +50,9 @@ public sealed class ConfigStore
         // [ZMENA 0.5.0 SÉRIE] Starší databázy nemajú stĺpec s vybranými sériami – doplní sa.
         if (!_db.Query("PRAGMA table_info(jobs)", r => r.GetString(1)).Contains("series_uids"))
             _db.Exec("ALTER TABLE jobs ADD COLUMN series_uids TEXT");
+        // [ZMENA 0.6.0 JAZYKY] Jazyk rozhrania sa prideľuje konkrétnemu používateľovi (prázdny = zatiaľ nevybraný).
+        if (!_db.Query("PRAGMA table_info(users)", r => r.GetString(1)).Contains("lang"))
+            _db.Exec("ALTER TABLE users ADD COLUMN lang TEXT");
     }
 
     // ---------- nastavenia (JSON) ----------
@@ -139,6 +142,14 @@ public sealed class ConfigStore
 
     private const string UserCols = "id,username,display,role,source,active,last_login";
     public List<AppUser> Users() => _db.Query($"SELECT {UserCols} FROM users ORDER BY username", ReadUser);
+    public static readonly string[] Languages = ["sk", "cs", "en", "pl", "hu", "de"];
+    public string? UserLang(int id) => _db.One("SELECT lang FROM users WHERE id=$i", r => r.IsDBNull(0) ? null : r.GetString(0), ("$i", id));
+    public OpResult SetUserLang(int id, string? lang)
+    {
+        if (!string.IsNullOrEmpty(lang) && !Languages.Contains(lang)) return OpResult.Fail("Nepodporovaný jazyk.");
+        _db.Exec("UPDATE users SET lang=$l WHERE id=$i", ("$l", string.IsNullOrEmpty(lang) ? null : lang), ("$i", id));
+        return OpResult.Success("Jazyk uložený.");
+    }
     public AppUser? UserById(int id) => _db.One($"SELECT {UserCols} FROM users WHERE id=$i", ReadUser, ("$i", id));
     public AppUser? UserByName(string name) => _db.One($"SELECT {UserCols} FROM users WHERE username=$u", ReadUser, ("$u", name));
     public bool AnyAdmin() => _db.Scalar("SELECT COUNT(*) FROM users WHERE role='Admin' AND active=1") > 0;

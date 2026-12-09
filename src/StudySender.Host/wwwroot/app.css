@@ -96,3 +96,6 @@ tr.ser.sel td{background:#E3F3F6}
 .svcbtn[data-k=Epacs] .dot{background:var(--epacs)}.svcbtn[data-k=Mdex] .dot{background:var(--mdex)}.svcbtn[data-k=T3c] .dot{background:var(--t3c)}
 .svcbtn.on{font-weight:600}
 .svcbtn.on[data-k=Epacs]{background:#FBEDE7;border-color:var(--epacs);color:#8A3414}.svcbtn.on[data-k=Mdex]{background:#EFEAFA;border-color:var(--mdex);color:#3F2A7A}.svcbtn.on[data-k=T3c]{background:#E8F0FB;border-color:var(--t3c);color:#1F4378}
+/* [ZMENA 0.6.0 JAZYKY] Výber jazyka v tmavej hlavičke a na prihlasovacej karte */
+.ah-lang{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:6px;font:inherit;font-size:13px;padding:3px 6px;cursor:pointer;max-width:130px}
+.ah-lang option{color:#14202E;background:#fff}
