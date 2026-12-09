@@ -214,6 +214,11 @@ public sealed class ConfigStore
     public List<AccessPair> AccessOf(int userId) =>
         _db.Query("SELECT pacs_id,instance_id FROM access WHERE user_id=$u", r => new AccessPair(r.GetInt32(0), r.GetInt32(1)), ("$u", userId));
 
+    /// <summary>[ZMENA 0.5.11 SPRÁVCA VIDÍ VŠETKO] Správca má automaticky prístup ku všetkým aktívnym zdrojom a službám, ostatným sa prideľuje po dvojiciach.</summary>
+    public List<AccessPair> EffectiveAccess(AppUser u) => u.Role == Roles.Admin
+        ? _db.Query("SELECT p.id,i.id FROM pacs p CROSS JOIN instances i WHERE p.active=1 AND i.active=1 ORDER BY i.name,p.name", r => new AccessPair(r.GetInt32(0), r.GetInt32(1)))
+        : AccessOf(u.Id);
+
     public void SetAccess(int userId, IEnumerable<AccessPair> pairs)
     {
         _db.Exec("DELETE FROM access WHERE user_id=$u", ("$u", userId));
@@ -222,9 +227,11 @@ public sealed class ConfigStore
     }
 
     public bool HasAccess(AppUser u, int pacsId, int instanceId) =>
-        u.Active && Roles.CanSend(u.Role) &&
+        u.Active && Roles.CanSend(u.Role) && (u.Role == Roles.Admin
+        ? _db.Scalar("SELECT COUNT(*) FROM pacs p, instances i WHERE p.id=$p AND i.id=$i AND p.active=1 AND i.active=1", ("$p", pacsId), ("$i", instanceId)) > 0
+        :
         _db.Scalar("SELECT COUNT(*) FROM access a JOIN pacs p ON p.id=a.pacs_id JOIN instances i ON i.id=a.instance_id WHERE a.user_id=$u AND a.pacs_id=$p AND a.instance_id=$i AND p.active=1 AND i.active=1",
-            ("$u", u.Id), ("$p", pacsId), ("$i", instanceId)) > 0;
+            ("$u", u.Id), ("$p", pacsId), ("$i", instanceId)) > 0);
 
     // ---------- fronta úloh ----------
 

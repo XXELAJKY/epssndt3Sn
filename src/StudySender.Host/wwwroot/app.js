@@ -162,7 +162,7 @@ VIEWS.oaplikacii = main => {
 };
 
 VIEWS.odoslat = main => {
-  if (!S.access.length) return main.append(card('Nemáte pridelený prístup', h('div', { class: 'muted' }, 'Správca vám zatiaľ nepridelil žiadny zdroj a službu. Obráťte sa na správcu.')));
+  if (!S.access.length) return main.append(card('Nemáte pridelený prístup', h('div', { class: 'muted' }, S.user.role === 'Admin' ? 'Správca vidí všetky aktívne zdroje a služby, no zatiaľ žiadne nie sú nastavené. Pridajte ich v časti Služby a inštancie.' : 'Správca vám zatiaľ nepridelil žiadny zdroj a službu. Obráťte sa na správcu.')));
   const q = S.sender ||= { kind: null, inst: null, pacs: null, picked: new Set(), rcp: null, filter: 'all', studies: [], ser: {} };
   q.ser ||= {};
   // [ZMENA 0.5.9 DIZAJN] Cieľová služba: každá nastavená služba má vlastné tlačidlo (typ + popiska), tlačidlá sú rovnako široké a zalamujú sa.

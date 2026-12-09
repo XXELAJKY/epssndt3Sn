@@ -138,7 +138,7 @@ public static partial class Api
             var u = Current(c, core)!;
             var pacs = cfg.Pacs().Where(p => p.Active).ToDictionary(p => p.Id);
             var inst = cfg.Instances().Where(i => i.Active).ToDictionary(i => i.Id);
-            var pairs = cfg.AccessOf(u.Id).Where(a => pacs.ContainsKey(a.PacsId) && inst.ContainsKey(a.InstanceId)).Select(a => new
+            var pairs = cfg.EffectiveAccess(u).Where(a => pacs.ContainsKey(a.PacsId) && inst.ContainsKey(a.InstanceId)).Select(a => new
             { pacsId = a.PacsId, pacs = pacs[a.PacsId].Name, instanceId = a.InstanceId, instance = inst[a.InstanceId].Name, kind = inst[a.InstanceId].Kind.ToString() });
             return Results.Json(Roles.CanSend(u.Role) ? pairs : []);
         });
@@ -146,7 +146,7 @@ public static partial class Api
         sender.MapPost("/studies/search", async (HttpContext c, StudySearchDto d, CancellationToken ct) =>
         {
             var u = Current(c, core)!;
-            if (!cfg.AccessOf(u.Id).Any(a => a.PacsId == d.PacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
+            if (!cfg.EffectiveAccess(u).Any(a => a.PacsId == d.PacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
             var pacs = cfg.PacsById(d.PacsId);
             if (pacs is not { Active: true }) return Err("Zdroj nie je dostupný.");
             var ae = cfg.GetSetting<GeneralSettings>("general").EffectiveAe;
@@ -160,7 +160,7 @@ public static partial class Api
         {
             var u = Current(c, core)!;
             if (!UidRx().IsMatch(studyUid ?? "")) return Err("Neplatný identifikátor štúdie.");
-            if (!cfg.AccessOf(u.Id).Any(a => a.PacsId == pacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
+            if (!cfg.EffectiveAccess(u).Any(a => a.PacsId == pacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
             var pacs = cfg.PacsById(pacsId);
             if (pacs is not { Active: true }) return Err("Zdroj nie je dostupný.");
             var ae = cfg.GetSetting<GeneralSettings>("general").EffectiveAe;
@@ -171,7 +171,7 @@ public static partial class Api
         sender.MapGet("/recipients", (HttpContext c, int instance, string? q, string? filter) =>
         {
             var u = Current(c, core)!;
-            if (!cfg.AccessOf(u.Id).Any(a => a.InstanceId == instance)) return Err("K tejto službe nemáte prístup.", 403);
+            if (!cfg.EffectiveAccess(u).Any(a => a.InstanceId == instance)) return Err("K tejto službe nemáte prístup.", 403);
             var f = filter switch { "fav" => RecipientFilter.Favorites, "recent" => RecipientFilter.Recent, _ => RecipientFilter.All };
             var res = core.Participants.Search(instance, u.Username, q, f);
             return Results.Json(new
@@ -184,7 +184,7 @@ public static partial class Api
         sender.MapPost("/recipients/favorite", (HttpContext c, FavDto d) =>
         {
             var u = Current(c, core)!;
-            if (!cfg.AccessOf(u.Id).Any(a => a.InstanceId == d.Instance)) return Err("K tejto službe nemáte prístup.", 403);
+            if (!cfg.EffectiveAccess(u).Any(a => a.InstanceId == d.Instance)) return Err("K tejto službe nemáte prístup.", 403);
             return Results.Json(new { favorite = core.Participants.ToggleFavorite(u.Username, d.Instance, d.Ae ?? "") });
         });
 

@@ -78,7 +78,9 @@ public class EndToEndTests : IDisposable
         Assert.False(c.DeleteUser(admin.Id).Ok);          // posledný admin
         c.SavePacs(new PacsSource(0, "PACS1", "h", 104, "A", true));
         c.SaveInstance(new ServiceInstance(0, ServiceKind.Mdex, "mDEX 1", "", null, null, AddressMode.FromList, null, 0, true));
-        var u = c.UserByName("admin")!;
+        Assert.True(c.HasAccess(admin, c.Pacs()[0].Id, c.Instances()[0].Id));   // správca má automaticky všetko
+        Assert.True(c.SaveUser(new AppUser(0, "lekar1", "Lekár", Roles.Doctor, "local", true, null), "dlhe-heslo-456").Ok);
+        var u = c.UserByName("lekar1")!;
         Assert.False(c.HasAccess(u, c.Pacs()[0].Id, c.Instances()[0].Id));
         c.SetAccess(u.Id, [new AccessPair(c.Pacs()[0].Id, c.Instances()[0].Id)]);
         Assert.True(c.HasAccess(u, c.Pacs()[0].Id, c.Instances()[0].Id));
@@ -147,5 +149,27 @@ public class EndToEndTests : IDisposable
         var config = new ConfigStore(db);   // doplní stĺpec series_uids
         var id = config.EnqueueJob("tester", 1, 1, "AE1", "1.2.3");
         Assert.Null(config.Job(id)!.Series);
+    }
+
+    [Fact]
+    public void Admin_HasAutomaticAccessToAllActiveServices_OthersOnlyAssigned()
+    {
+        using var db = new Db(":memory:");
+        var c = new ConfigStore(db);
+        c.SavePacs(new PacsSource(0, "PACS1", "127.0.0.1", 104, "PACS1", true));
+        c.SaveInstance(new ServiceInstance(0, ServiceKind.Epacs, "(MLN)", "", "127.0.0.1", 2380, AddressMode.Fixed, null, 0, true));
+        c.SaveInstance(new ServiceInstance(0, ServiceKind.Mdex, "(Brno)", "", "127.0.0.1", 2381, AddressMode.Fixed, null, 0, true));
+        c.SaveInstance(new ServiceInstance(0, ServiceKind.T3c, "vypnutá", "", "127.0.0.1", 2382, AddressMode.Fixed, null, 0, false));
+        Assert.True(c.SaveUser(new AppUser(0, "admin", "Správca", Roles.Admin, "local", true, null), "dlhe-heslo-123").Ok);
+        Assert.True(c.SaveUser(new AppUser(0, "recepcia1", "Recepcia", Roles.Reception, "local", true, null), "dlhe-heslo-456").Ok);
+        var admin = c.UserByName("admin")!; var rec = c.UserByName("recepcia1")!;
+        Assert.Equal(2, c.EffectiveAccess(admin).Count);                 // len aktívne služby
+        Assert.Empty(c.EffectiveAccess(rec));
+        var first = c.EffectiveAccess(admin)[0];
+        Assert.True(c.HasAccess(admin, first.PacsId, first.InstanceId));
+        Assert.False(c.HasAccess(rec, first.PacsId, first.InstanceId));
+        Assert.False(c.HasAccess(admin, first.PacsId, 999));
+        c.SetAccess(rec.Id, [first]);
+        Assert.Single(c.EffectiveAccess(rec));
     }
 }
