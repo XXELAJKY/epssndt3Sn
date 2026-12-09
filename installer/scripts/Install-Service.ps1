@@ -9,6 +9,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $log = Join-Path $env:TEMP 'StudySender-install.log'
+$errFile = Join-Path $env:TEMP 'StudySender-install-error.txt'
+Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue
 function Log($m) { "$(Get-Date -Format s) $m" | Tee-Object -FilePath $log -Append | Write-Host }
 
 try {
@@ -82,12 +84,21 @@ try {
     Log "Pripravený prvý správca '$($p['AdminUser'])' (vytvorí sa pri štarte služby)."
   }
 
-  Start-Service $svcName
+  try { Start-Service $svcName -ErrorAction Stop }
+  catch {
+    $tail = ''
+    $appLog = Join-Path $dataDir 'logs\app.log'
+    if (Test-Path $appLog) { $tail = (Get-Content -LiteralPath $appLog -Tail 8 -ErrorAction SilentlyContinue) -join "`n" }
+    throw "Služba sa nespustila: $($_.Exception.Message)`n$tail"
+  }
   Log "Služba $svcName spustená na porte $port."
   exit 0
 }
 catch {
   Log "CHYBA: $($_.Exception.Message)"
+  Log "$($_.ScriptStackTrace)"
+  try { "$($_.Exception.Message)" | Set-Content -LiteralPath $errFile -Encoding UTF8 } catch {}
+  try { if ($dataDir -and (Test-Path $dataDir)) { Copy-Item -LiteralPath $log -Destination (Join-Path $dataDir 'install.log') -Force } } catch {}
   exit 1
 }
 finally {

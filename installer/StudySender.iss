@@ -3,7 +3,7 @@
 ; Zostavenie: build\Build-Installer.ps1 (pripraví publish a spustí ISCC)
 
 #define AppName "Via.Imagia Teleradiology Gateway"
-#define AppVersion "0.5.1"
+#define AppVersion "0.5.2"
 #define AppExe "StudySender.exe"
 #ifndef PublishDir
   #define PublishDir "..\build\publish"
@@ -271,7 +271,8 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Lines: TStringList;
-  Fw, Ow: String;
+  Fw, Ow, ErrText: String;
+  ErrLines: TStringList;
   Rc: Integer;
 begin
   if CurStep = ssInstall then
@@ -307,7 +308,21 @@ begin
     if not Exec('powershell.exe',
       ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\scripts\Install-Service.ps1" -ParamFile "{tmp}\ss-params.txt" -InstallDir "{app}"'),
       '', SW_HIDE, ewWaitUntilTerminated, Rc) or (Rc <> 0) then
-      MsgBox('Službu sa nepodarilo nastaviť. Podrobnosti sú v súbore %TEMP%\StudySender-install.log', mbError, MB_OK);
+    begin
+      ErrText := '';
+      ErrLines := TStringList.Create;
+      try
+        if FileExists(ExpandConstant('{%TEMP}\StudySender-install-error.txt')) then
+        begin
+          ErrLines.LoadFromFile(ExpandConstant('{%TEMP}\StudySender-install-error.txt'));
+          ErrText := ErrLines.Text;
+        end;
+      finally
+        ErrLines.Free;
+      end;
+      MsgBox('Službu sa nepodarilo nastaviť.' + #13#10#13#10 + Trim(ErrText) + #13#10#13#10 +
+        'Podrobnosti: ' + ExpandConstant('{%TEMP}\StudySender-install.log'), mbError, MB_OK);
+    end;
   end;
 end;
 
