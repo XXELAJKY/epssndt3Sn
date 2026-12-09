@@ -44,7 +44,19 @@ tr.sel td{background:#E3F3F6}
 .star{cursor:pointer;color:#C9D3DE;font-size:18px;background:none;border:none}.star.on{color:#E8A400}
 .muted{color:var(--mut)}.err{color:var(--err)}.ok{color:var(--ok)}
 .sentence{padding:12px 16px;background:#E3F3F6;border-radius:8px;color:#0B5563}
-.login{max-width:380px;margin:12vh auto;padding:0 16px}
+/* [ZMENA 0.5.12 PRIHLÁSENIE] */
+body:has(.loginwrap){background:linear-gradient(160deg,#0E2A47 0%,#14406A 100%);min-height:100vh}
+.loginwrap{display:flex;justify-content:center;padding:9vh 16px 24px}
+.logincard{width:100%;max-width:420px;background:#fff;border-radius:10px;box-shadow:0 12px 36px rgba(14,42,71,.35);overflow:hidden;align-self:flex-start}
+.lc-head{background:#0E2A47;color:#fff;padding:22px 28px;display:flex;gap:14px;align-items:center}
+.lc-name{font-size:19px;font-weight:700}.lc-sub{font-size:13px;color:#BFD3E6}
+.lc-body{padding:24px 28px 14px;display:flex;flex-direction:column;gap:12px}
+.lc-body h2{margin:0;font-size:17px;color:#0E2A47}
+.lc-lead{margin:0 0 4px;font-size:13px;line-height:19px;color:var(--mut)}
+.lc-body .f{display:flex;flex-direction:column;gap:5px;flex:0 0 auto}.lc-body input{width:100%}
+.lc-btn{width:100%;justify-content:center;min-height:42px;font-weight:600}
+.lc-hint{font-size:12px;color:var(--mut);text-align:center;line-height:17px}
+.lc-foot{padding:12px 28px;border-top:1px solid #EDEDED;background:#F7F9FB;display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}
 .modal-bg{position:fixed;inset:0;background:rgba(14,42,71,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 .modal{background:#fff;border-radius:10px;max-width:640px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.3)}
 .modal .ch{font-size:16px}.modal .cb{gap:14px}

@@ -32,15 +32,20 @@ public static class DicomOps
 
     public static async Task<OpResult> EchoAsync(DicomPeer peer, string callingAe, CancellationToken ct = default)
     {
+        // [ZMENA 0.5.12 ECHO] Výsledok vždy uvádza cieľ (host:port), Called a Calling AE a čas, aby sa dalo zistiť, prečo test zlyhal.
+        var ctx = $"cieľ {peer.Host}:{peer.Port} · Called AE {peer.CalledAe} · Calling AE {callingAe}";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             var client = Client(peer, callingAe);
             DicomStatus? status = null;
             await client.AddRequestAsync(new DicomCEchoRequest { OnResponseReceived = (_, r) => status = r.Status });
             await client.SendAsync(ct);
-            return status == DicomStatus.Success ? OpResult.Success("C-ECHO prebehol úspešne.") : OpResult.Fail($"C-ECHO skončil so stavom {St(status)}.");
+            return status == DicomStatus.Success
+                ? OpResult.Success($"C-ECHO úspešný ({sw.ElapsedMilliseconds} ms) · {ctx}")
+                : OpResult.Fail(status is null ? $"Cieľ neodpovedal na C-ECHO (asociácia bola nadviazaná, odpoveď neprišla) · {ctx}" : $"C-ECHO skončil so stavom {St(status)} · {ctx}");
         }
-        catch (Exception ex) { return OpResult.Fail(Describe(ex)); }
+        catch (Exception ex) { return OpResult.Fail($"{Describe(ex)} · {ctx}"); }
     }
 
     public static async Task<(OpResult Result, List<StudyInfo> Studies)> FindStudiesAsync(DicomPeer peer, string callingAe, StudyQuery q, CancellationToken ct = default)
@@ -232,11 +237,21 @@ public static class DicomOps
 
     public static string Safe(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_').ToArray());
 
+    private static string RejectText(DicomAssociationRejectedException r) => r.RejectReason switch
+    {
+        DicomRejectReason.CalledAENotRecognized => "cieľ nepozná Called AE (skontrolujte testovací AE alebo AE príjemcu)",
+        DicomRejectReason.CallingAENotRecognized => "cieľ nepozná Calling AE tejto služby (povoľte ho na cieli)",
+        DicomRejectReason.ApplicationContextNotSupported => "nepodporovaný aplikačný kontext",
+        DicomRejectReason.ProtocolVersionNotSupported => "nepodporovaná verzia protokolu",
+        DicomRejectReason.NoReasonGiven => "cieľ spojenie odmietol bez udania dôvodu",
+        _ => r.RejectReason.ToString(),
+    };
+
     /// <summary>Slovenský text chyby bez únikov citlivých údajov.</summary>
     public static string Describe(Exception ex) => ex switch
     {
         OperationCanceledException => "Operácia bola zrušená.",
-        DicomAssociationRejectedException r => $"Asociácia odmietnutá ({r.RejectReason}). Skontrolujte AE Title a povolenie volajúceho AE.",
+        DicomAssociationRejectedException r => $"Asociácia odmietnutá: {RejectText(r)}",
         DicomAssociationAbortedException => "Spojenie bolo prerušené druhou stranou.",
         DicomNetworkException n => "Sieťová chyba: " + n.Message,
         System.Net.Sockets.SocketException s => "Spojenie zlyhalo: " + s.Message,

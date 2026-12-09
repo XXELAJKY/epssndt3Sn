@@ -50,7 +50,7 @@ public static partial class Api
         {
             var u = Current(c, core);
             var support = conf["About:SupportUrl"]; if (support is not null && !(Uri.TryCreate(support, UriKind.Absolute, out var su) && su.Scheme == "https")) support = null; var supportText = conf["About:SupportText"]; if (supportText is { Length: > 120 }) supportText = supportText[..120];
-            return Results.Json(new { supportUrl = support, supportText, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
+            return Results.Json(new { host = Environment.MachineName, supportUrl = support, supportText, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
         });
 
         api.MapPost("/setup", (HttpContext c, SetupDto d) =>
@@ -293,7 +293,9 @@ public static partial class Api
             var addr = AddressResolver.Resolve(rcp, new InstanceNetwork(inst.Mode, inst.RouterHost, inst.RouterPort));
             if (!addr.Ok) return Err(addr.Error!);
             var ae = string.IsNullOrWhiteSpace(inst.CallingAe) ? cfg.GetSetting<GeneralSettings>("general").EffectiveAe : inst.CallingAe;
-            return Op(await DicomOps.EchoAsync(new DicomPeer(addr.Endpoint!.Host, addr.Endpoint.Port, inst.TestAe), ae, ct));
+            var res = await DicomOps.EchoAsync(new DicomPeer(addr.Endpoint!.Host, addr.Endpoint.Port, inst.TestAe), ae, ct);
+            var src = inst.Mode == AddressMode.Fixed ? "pevná adresa služby" : (string.IsNullOrWhiteSpace(rcp.Host) ? "záložná adresa služby (testovací AE nie je v zozname účastníkov s adresou)" : "adresa zo zoznamu účastníkov");
+            return Op(res.Ok ? OpResult.Success($"{res.Message} · {src}") : OpResult.Fail($"{res.Message} · {src}"));
         });
 
         // --- účastníci ---

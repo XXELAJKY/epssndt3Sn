@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>StudySender</AssemblyName>
-    <Version>0.5.11</Version>
+    <Version>0.5.12</Version>
     <Company>VIAIMAGIA.COM</Company>
     <ApplicationIcon>studysender.ico</ApplicationIcon>
     <Copyright>© 2026 VIAIMAGIA.COM &amp; Claude</Copyright>

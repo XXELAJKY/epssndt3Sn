@@ -120,10 +120,19 @@ function loginView() {
       S.user = r.user; S.state = await api('GET', '/state'); S.access = await api('GET', '/me/access'); location.hash = ''; render();
     } catch (e) { err.textContent = e.message; }
   };
-  p.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-  return h('div', { class: 'login' }, card(setup ? 'Prvé spustenie – vytvorenie správcu' : 'Prihlásenie',
-    [setup && h('div', { class: 'muted' }, 'Kód nájdete na serveri v súbore setup-code.txt v priečinku s údajmi služby (predvolene C:\\ProgramData\\StudySender). Potom zadajte meno a heslo prvého správcu (heslo aspoň 10 znakov).'),
-      setup && field('Kód na prvé spustenie', code), field('Používateľské meno', u), field('Heslo', p), err, h('button', { class: 'btn pri', onclick: go }, setup ? 'Vytvoriť a prihlásiť' : 'Prihlásiť')]));
+  // [ZMENA 0.5.12 PRIHLÁSENIE] Prihlasovacia karta v štýle Via.Deporto: tmavá hlavička s logom, polia, tlačidlo na celú šírku, pätička so serverom.
+  const ns = 'http://www.w3.org/2000/svg', lg = document.createElementNS(ns, 'svg'); lg.setAttribute('width', 40); lg.setAttribute('height', 40); lg.setAttribute('viewBox', '0 0 30 30'); lg.setAttribute('aria-hidden', 'true');
+  [['15', '15', '9', 'none', '#fff', '4'], ['15', '15', '5', '#0A9BB0'], ['23', '7', '3', '#E6007E']].forEach(([cx, cy, r, fill, st, sw]) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', r); c.setAttribute('fill', fill); if (st) { c.setAttribute('stroke', st); c.setAttribute('stroke-width', sw); } lg.append(c); });
+  const go2 = () => go();
+  return h('div', { class: 'loginwrap' }, h('div', { class: 'logincard' },
+    h('div', { class: 'lc-head' }, lg, h('div', {}, h('div', { class: 'lc-name' }, 'Via.Imagia'), h('div', { class: 'lc-sub' }, 'Teleradiology Gateway'))),
+    h('form', { class: 'lc-body', onsubmit: e => { e.preventDefault(); go2(); } },
+      h('h2', {}, setup ? 'Prvé spustenie – vytvorenie správcu' : 'Prihlásenie'),
+      h('p', { class: 'lc-lead' }, setup ? 'Kód nájdete na serveri v súbore setup-code.txt v priečinku s údajmi služby (predvolene C:\\ProgramData\\StudySender). Heslo musí mať aspoň 10 znakov.' : 'Prihláste sa účtom služby alebo doménovým účtom (LDAP).'),
+      setup ? field('Kód na prvé spustenie', code) : null, field(setup ? 'Používateľské meno správcu' : 'Používateľské meno', u), field('Heslo', p), err,
+      h('button', { class: 'btn pri lc-btn', type: 'submit' }, setup ? 'Vytvoriť a prihlásiť' : 'Prihlásiť'),
+      h('div', { class: 'lc-hint' }, setup ? 'Kód sa po vytvorení správcu zneplatní.' : 'Po 5 neúspešných pokusoch sa prihlásenie na 10 minút zablokuje.')),
+    h('div', { class: 'lc-foot' }, h('span', {}, 'Server ' + (S.state.host || location.hostname) + ' · :' + (S.state.port || location.port)), h('span', {}, (S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS') + ' · v' + (S.state.version || '')))));
 }
 
 function changePassword() {

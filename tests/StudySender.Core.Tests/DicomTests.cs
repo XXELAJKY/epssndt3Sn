@@ -99,6 +99,22 @@ public class DicomTests : IDisposable
     }
 
     [Fact]
+    public async Task Echo_Message_ContainsTargetAndAeDetails()
+    {
+        var port = FreePort();
+        using var server = DicomServerFactory.Create<CacheScp>(port);
+        var ok = await DicomOps.EchoAsync(new DicomPeer("127.0.0.1", port, "TEST1.EPWEB"), "SLUZBA1");
+        Assert.True(ok.Ok, ok.Message);
+        Assert.Contains($"127.0.0.1:{port}", ok.Message);
+        Assert.Contains("TEST1.EPWEB", ok.Message);
+        Assert.Contains("SLUZBA1", ok.Message);
+
+        var closed = await DicomOps.EchoAsync(new DicomPeer("127.0.0.1", FreePort(), "TEST1.EPWEB"), "SLUZBA1");
+        Assert.False(closed.Ok);
+        Assert.Contains("Called AE TEST1.EPWEB", closed.Message);
+    }
+
+    [Fact]
     public async Task Echo_And_Store_Roundtrip_DoesNotModifyData()
     {
         var port = FreePort();

@@ -1,9 +1,9 @@
-﻿; Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C) – inštalátor pre Windows Server
+; Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C) – inštalátor pre Windows Server
 ; © 2026 VIAIMAGIA.COM & Claude
 ; Zostavenie: build\Build-Installer.ps1 (pripraví publish a spustí ISCC)
 
 #define AppName "Via.Imagia Teleradiology Gateway"
-#define AppVersion "0.5.11"
+#define AppVersion "0.5.12"
 #define AppExe "StudySender.exe"
 #ifndef PublishDir
   #define PublishDir "..\build\publish"
