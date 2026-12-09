@@ -23,7 +23,8 @@ public static class CertTools
     {
         try
         {
-            var c = X509CertificateLoader.LoadPkcs12(data, password, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet);
+            // [ZMENA 0.5.6 TLS] Na Windowse (služba pod SYSTEM) musí byť súkromný kľúč v úložisku počítača; s EphemeralKeySet Schannel pri serverovom certifikáte často zlyhá vo vyjednávaní TLS.
+            var c = X509CertificateLoader.LoadPkcs12(data, password, OperatingSystem.IsWindows() ? X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet : X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet);
             if (!c.HasPrivateKey) return (null, "Súbor neobsahuje súkromný kľúč.");
             if (c.NotAfter < DateTime.Now) return (null, $"Certifikát vypršal {c.NotAfter:d.M.yyyy}.");
             return (c, null);

@@ -36,6 +36,7 @@ builder.Logging.AddProvider(fileLog);
 if (Environment.UserInteractive) builder.Logging.AddConsole();
 builder.Logging.SetMinimumLevel(LogLevel.Information);
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning).AddFilter("System", LogLevel.Warning).AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel.Https", LogLevel.Debug); // chyby vyjednávania TLS do app.log
 builder.Services.AddSingleton(fileLog);
 
 var dp = builder.Services.AddDataProtection().SetApplicationName("StudySender").PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")));
