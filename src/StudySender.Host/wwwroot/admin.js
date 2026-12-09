@@ -47,7 +47,7 @@ VIEWS.ucastnici = async main => {
         h('td', {}, badge({ List: 'zoznam', Csv: 'CSV', Manual: 'ručne' }[p.origin], p.origin === 'List' ? 'info' : 'warn')), h('td', {}, p.active ? badge(p.accept ? 'aktívny' : 'neprijíma', p.accept ? 'ok' : 'warn') : badge('neaktívny', 'off')),
         h('td', {}, p.origin !== 'List' && [h('button', { class: 'btn sm', onclick: () => editManual(inst.id, p, load) }, 'Upraviť'), ' ', h('button', { class: 'btn sm dng', onclick: async () => { if (confirm(`Odstrániť ${p.ae}?`)) { await act(api('DELETE', `/admin/instances/${inst.id}/manual/${encodeURIComponent(p.ae)}`)); load(); } } }, 'Zmazať')]))))));
     const pages = Math.ceil(r.total / 100);
-    pager.replaceChildren(h('span', { class: 'muted' }, `Spolu ${r.total}`), pages > 1 && [h('button', { class: 'btn sm', disabled: st.page === 0, onclick: () => { st.page--; load(); } }, '‹'), `${st.page + 1}/${pages}`, h('button', { class: 'btn sm', disabled: st.page + 1 >= pages, onclick: () => { st.page++; load(); } }, '›')]);
+    pager.replaceChildren(h('span', { class: 'muted' }, `Spolu ${r.total}`), ...(pages > 1 ? [h('button', { class: 'btn sm', disabled: st.page === 0, onclick: () => { st.page--; load(); } }, '‹'), `${st.page + 1}/${pages}`, h('button', { class: 'btn sm', disabled: st.page + 1 >= pages, onclick: () => { st.page++; load(); } }, '›')] : []));
   };
   let tm; q.addEventListener('input', () => { st.q = q.value; st.page = 0; clearTimeout(tm); tm = setTimeout(load, 250); });
   main.append(card('Účastníci', [h('div', { class: 'row' }, field('Hľadať', q),

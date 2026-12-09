@@ -135,12 +135,29 @@ function changePassword() {
 
 // ---------- odosielanie ----------
 VIEWS.oaplikacii = main => {
-  const techs = ['.NET', 'ASP.NET Core', 'Kestrel', 'fo-dicom', 'SQLite', 'MailKit', 'Inno Setup', 'GitHub Actions', 'Claude (Anthropic)'];
-  main.append(
-    h('div', { class: 'crumb' }, h('a', { href: '#odoslat' }, 'Prehľad'), ' › O aplikácii'),
-    card(null, h('div', {}, h('div', { class: 'muted' }, 'Autor'), h('div', { class: 'authorname' }, 'VIAIMAGIA.COM & Claude'))),
-    S.state.supportUrl && card(null, h('div', {}, h('a', { href: S.state.supportUrl, target: '_blank', rel: 'noopener noreferrer', class: 'supportlink' }, 'Podporte prosím vývoj, kúpte mi kávu :)'), h('div', { class: 'muted' }, S.state.supportUrl.replace(/^https:\/\//, '')))),
-    card('Použité technológie', h('div', { class: 'chips' }, techs.map(t => h('span', { class: 'chip' }, t)))),
+  // Technológie: [názov, použitie]
+  const techs = [
+    ['.NET 10 · ASP.NET Core (Kestrel)', 'webový server a API, beh ako služba Windows'],
+    ['fo-dicom 5', 'DICOM: C-FIND, C-GET, C-MOVE a C-STORE'],
+    ['SQLite (WAL)', 'konfigurácia, fronta prenosov a denník'],
+    ['MailKit', 'e-mailové notifikácie (SMTP, TLS, staršie interné CA)'],
+    ['LDAP / Active Directory', 'prihlasovanie cez adresárovú službu'],
+    ['ASP.NET Core Data Protection (DPAPI)', 'ochrana hesiel a tajomstiev na serveri'],
+    ['QRCoder', 'QR kód podpory vývoja'],
+    ['HTML · CSS · JavaScript', 'webové rozhranie bez externých knižníc'],
+    ['xUnit · GitHub Actions', 'automatické testy a zostavenie inštalátora'],
+    ['Inno Setup', 'grafický inštalátor pre Windows'],
+    ['Claude (Anthropic)', 'vývoj aplikácie'],
+  ];
+  main.append(h('div', { class: 'crumb' }, h('a', { href: '#odoslat' }, 'Prehľad'), ' › O aplikácii'),
+    card(null, h('div', {}, h('div', { class: 'muted' }, 'Autor'), h('div', { class: 'authorname' }, 'VIAIMAGIA.COM & Claude'))));
+  // Podpora vývoja: adresa aj text sa nastavujú v konfigurácii (About:SupportUrl, About:SupportText), v zdrojových kódoch nie sú.
+  if (S.state.supportUrl) main.append(card(null, h('div', { class: 'support' },
+    h('img', { src: '/api/about/qr.svg', width: 140, height: 140, alt: 'QR kód podpory vývoja' }),
+    h('div', {}, h('a', { href: S.state.supportUrl, target: '_blank', rel: 'noopener noreferrer', class: 'supportlink' }, S.state.supportText || 'Podporte prosím vývoj'),
+      h('div', { class: 'muted', style: 'margin-top:8px' }, S.state.supportUrl.replace(/^https:\/\//, ''))))));
+  main.append(card('Použité technológie', h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Technológia'), h('th', {}, 'Použitie'))),
+    h('tbody', {}, techs.map(([n, u]) => h('tr', {}, h('td', {}, h('b', {}, n)), h('td', { class: 'muted' }, u)))))),
     h('div', { class: 'muted' }, `${APP_NAME} · verzia ${S.state.version || ''} · © 2026 VIAIMAGIA.COM & Claude`));
 };
 

@@ -3,7 +3,7 @@
 ; Zostavenie: build\Build-Installer.ps1 (pripraví publish a spustí ISCC)
 
 #define AppName "Via.Imagia Teleradiology Gateway"
-#define AppVersion "0.5.9"
+#define AppVersion "0.5.10"
 #define AppExe "StudySender.exe"
 #ifndef PublishDir
   #define PublishDir "..\build\publish"
@@ -295,6 +295,8 @@ begin
       Lines.Add('PfxPassword=' + PagePfxPwd.Values[0]);
       Lines.Add('Firewall=' + Fw);
       Lines.Add('Overwrite=' + Ow);
+      Lines.Add('SupportUrl=' + ExpandConstant('{param:SUPPORTURL|}'));
+      Lines.Add('SupportText=' + ExpandConstant('{param:SUPPORTTEXT|}'));
       if (not Upgrade) and (Trim(PageAdmin.Values[0]) <> '') then
       begin
         Lines.Add('AdminUser=' + Trim(PageAdmin.Values[0]));

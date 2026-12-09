@@ -49,8 +49,8 @@ public static partial class Api
         api.MapGet("/state", (HttpContext c, IConfiguration conf) =>
         {
             var u = Current(c, core);
-            var support = conf["About:SupportUrl"]; if (support is not null && !(Uri.TryCreate(support, UriKind.Absolute, out var su) && su.Scheme == "https")) support = null;
-            return Results.Json(new { supportUrl = support, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
+            var support = conf["About:SupportUrl"]; if (support is not null && !(Uri.TryCreate(support, UriKind.Absolute, out var su) && su.Scheme == "https")) support = null; var supportText = conf["About:SupportText"]; if (supportText is { Length: > 120 }) supportText = supportText[..120];
+            return Results.Json(new { supportUrl = support, supportText, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
         });
 
         api.MapPost("/setup", (HttpContext c, SetupDto d) =>
@@ -109,6 +109,16 @@ public static partial class Api
         api.MapPost("/logout", async (HttpContext c) => { var u = Current(c, core); await c.SignOutAsync(); if (u is not null) cfg.Audit(u.Username, "odhlásenie", null, ""); return Ok("Odhlásený."); });
 
         var user = api.MapGroup("").RequireAuthorization("User");
+        // QR kód podpory vývoja: generuje sa z nastavenej https adresy (About:SupportUrl); bez adresy nie je dostupný.
+        user.MapGet("/about/qr.svg", (IConfiguration conf) =>
+        {
+            var url = conf["About:SupportUrl"];
+            if (url is null || !(Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https")) return Results.NotFound();
+            using var gen = new QRCoder.QRCodeGenerator();
+            using var data = gen.CreateQrCode(url, QRCoder.QRCodeGenerator.ECCLevel.M);
+            return Results.Text(new QRCoder.SvgQRCode(data).GetGraphic(5), "image/svg+xml");
+        });
+
         var sender = api.MapGroup("").RequireAuthorization("Sender");
         var admin = api.MapGroup("/admin").RequireAuthorization("Admin");
 

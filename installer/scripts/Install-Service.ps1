@@ -61,6 +61,15 @@ try {
     & icacls $settingsFile /inheritance:r /grant:r 'SYSTEM:(F)' 'BUILTIN\Administrators:(F)' | Out-Null
     & icacls (Join-Path $dataDir 'certs') /inheritance:r /grant:r 'SYSTEM:(OI)(CI)(F)' 'BUILTIN\Administrators:(OI)(CI)(F)' | Out-Null
   } else { Log "settings.json už existuje, ponechaný." }
+  # Podpora vývoja (voliteľné, nie je v zdrojových kódoch): inštalátor s parametrom /SUPPORTURL=https://... /SUPPORTTEXT="..." ju zapíše do settings.json (sekcia About).
+  if ($p['SupportUrl'] -match '^https://') {
+    $cur = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $about = [ordered]@{ SupportUrl = $p['SupportUrl'] }
+    if ($p['SupportText']) { $about.SupportText = $p['SupportText'] }
+    if ($cur.PSObject.Properties['About']) { $cur.About = $about } else { $cur | Add-Member -NotePropertyName About -NotePropertyValue $about }
+    $cur | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settingsFile -Encoding UTF8
+    Log "Nastavená adresa podpory vývoja."
+  }
 
   # --- služba ---
   $exe = Join-Path $InstallDir 'StudySender.exe'
