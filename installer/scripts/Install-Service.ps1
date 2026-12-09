@@ -64,10 +64,28 @@ try {
 
   # --- služba ---
   $exe = Join-Path $InstallDir 'StudySender.exe'
+  # [ZMENA 0.5.5 SLUŽBA PREINŠTALOVANIE] Existujúcu službu nemažeme (Windows ju potom drží "označenú na odstránenie", kým sa nezatvorí Správa služieb/Správca úloh).
+  # Zastavíme ju, ukončíme proces a len prepíšeme jej nastavenia; vytvárame ju iba ak neexistuje.
+  $display = 'Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C)'
+  $desc = 'Webová služba na odosielanie DICOM štúdií. © 2026 VIAIMAGIA.COM'
   $existing = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-  if ($existing) { if ($existing.Status -ne 'Stopped') { Stop-Service $svcName -Force }; & sc.exe delete $svcName | Out-Null; Start-Sleep 2 }
-  New-Service -Name $svcName -BinaryPathName "`"$exe`"" -DisplayName 'Via.Imagia Teleradiology Gateway (ePACS / mDEX / T3C)' `
-              -Description 'Webová služba na odosielanie DICOM štúdií. © 2026 VIAIMAGIA.COM' -StartupType Automatic | Out-Null
+  if ($existing) {
+    if ($existing.Status -ne 'Stopped') { try { Stop-Service $svcName -Force -ErrorAction Stop } catch { Log "Zastavenie služby: $($_.Exception.Message)" } }
+    Get-Process -Name 'StudySender' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 30; $i++) { if ((Get-Service -Name $svcName).Status -eq 'Stopped') { break }; Start-Sleep 1 }
+    $regSvc = "HKLM:\SYSTEM\CurrentControlSet\Services\$svcName"
+    Set-ItemProperty -Path $regSvc -Name ImagePath -Value ('"' + $exe + '"')
+    Set-ItemProperty -Path $regSvc -Name DisplayName -Value $display
+    Set-ItemProperty -Path $regSvc -Name Description -Value $desc
+    Log "Existujúca služba aktualizovaná."
+  } else {
+    try {
+      New-Service -Name $svcName -BinaryPathName "`"$exe`"" -DisplayName $display -Description $desc -StartupType Automatic -ErrorAction Stop | Out-Null
+    } catch {
+      if ($_.Exception.Message -match 'marked for deletion|označen') { throw "Stará služba StudySender je označená na odstránenie. Zatvorte okno Služby (services.msc) a Správcu úloh a spustite inštaláciu znova; ak to nepomôže, reštartujte počítač a spustite inštalátor ešte raz." }
+      throw
+    }
+  }
   & sc.exe config $svcName start= delayed-auto | Out-Null
   & sc.exe failure $svcName reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null
   [Environment]::SetEnvironmentVariable('STUDYSENDER_DATA', $dataDir, 'Machine')
