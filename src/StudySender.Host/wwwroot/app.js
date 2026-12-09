@@ -58,15 +58,15 @@ const toB64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onl
 const readText = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsText(f, 'utf-8'); });
 
 // ---------- navigácia ----------
-const NAV = [
-  ['odoslat', 'Odosielanie', () => true],
-  ['fronta', 'Fronta prenosov', () => true],
-  ['ucastnici', 'Zoznam účastníkov', u => u.role === 'Admin'],
-  ['sluzby', 'Služby a zdroje', u => u.role === 'Admin'],
-  ['pouzivatelia', 'Používatelia', u => u.role === 'Admin'],
-  ['server', 'Server a SSL', u => u.role === 'Admin'],
-  ['notifikacie', 'Notifikácie', u => u.role === 'Admin'],
-  ['dennik', 'Denník', () => true],
+const NAV = [   // [id, názov, viditeľnosť, skupina] – poradie a názvy podľa schváleného dizajnu
+  ['odoslat', 'Odosielanie', () => true, 'Práca'],
+  ['fronta', 'Fronta prenosov', () => true, 'Práca'],
+  ['dennik', 'Denník', () => true, 'Práca'],
+  ['ucastnici', 'Zoznam účastníkov', u => u.role === 'Admin', 'Správa'],
+  ['sluzby', 'Služby a inštancie', u => u.role === 'Admin', 'Správa'],
+  ['pouzivatelia', 'Používatelia a roly', u => u.role === 'Admin', 'Správa'],
+  ['server', 'Server a SSL', u => u.role === 'Admin', 'Správa'],
+  ['notifikacie', 'Notifikácie (SMTP)', u => u.role === 'Admin', 'Správa'],
 ];
 const VIEWS = {};
 const route = () => (location.hash.slice(1) || 'odoslat');
@@ -87,8 +87,8 @@ function render() {
   const view = cur === 'oaplikacii' ? ['oaplikacii', 'O aplikácii'] : (items.find(n => n[0] === cur) || items[0]);
   const main = h('main', {});
   root.append(h('div', { class: 'shell' },
-    h('nav', { class: 'side' }, h('div', { class: 'brand' }, APP_NAME, h('small', {}, 'ePACS · mDEX · T3C')),
-      items.map(n => h('a', { class: 'nv' + (n[0] === view[0] ? ' on' : ''), href: '#' + n[0] }, n[1])),
+    h('nav', { class: 'side' }, h('div', { class: 'brand' }, 'Via.Imagia', h('small', {}, 'Teleradiology Gateway')),
+      items.map((n, i) => [i === 0 || items[i - 1][3] !== n[3] ? h('div', { class: 'lb navgrp' }, n[3]) : null, h('a', { class: 'nv' + (n[0] === view[0] ? ' on' : ''), href: '#' + n[0] }, n[1])]),
       h('div', { class: 'grow' }),
       h('div', { class: 'foot' }, S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS'),
       h('div', { class: 'foot sidefoot' }, h('a', { class: 'infobtn' + (view[0] === 'oaplikacii' ? ' on' : ''), href: '#oaplikacii', title: 'O aplikácii', 'aria-label': 'O aplikácii' }, 'i'), h('span', {}, 'v' + (S.state.version || '')))),

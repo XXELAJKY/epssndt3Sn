@@ -70,3 +70,5 @@ tr.sel td{background:#E3F3F6}
 tr.ser td{background:#F8FAFC;border-top:1px dashed #E3E8EE;font-size:13px}
 tr.ser.sel td{background:#E3F3F6}
 .sername{padding-left:28px;color:var(--navy)}
+
+.navgrp{padding:12px 12px 4px}.navgrp:first-child{padding-top:4px}
