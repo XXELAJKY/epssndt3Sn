@@ -60,9 +60,12 @@ public static class DicomOps
             ds.AddOrUpdate(DicomTag.StudyInstanceUID, "");
             ds.AddOrUpdate(DicomTag.NumberOfStudyRelatedInstances, "");
             var cancel = false;
+            DicomStatus? finalStatus = null;
             req.OnResponseReceived = (_, r) =>
             {
-                if (r.Status != DicomStatus.Pending || r.Dataset is null || cancel) return;
+                // [ZMENA 0.5.7 HĽADANIE] Záverečný stav z PACS sa kontroloval len nepriamo – chyba PACS (napr. nepodporovaný kľúč) sa javila ako "0 štúdií".
+                if (r.Status.State != DicomState.Pending) finalStatus = r.Status;
+                if (r.Status.State != DicomState.Pending || r.Dataset is null || cancel) return;
                 var d = r.Dataset;
                 list.Add(new StudyInfo(d.GetSingleValueOrDefault(DicomTag.StudyInstanceUID, ""), d.GetSingleValueOrDefault(DicomTag.PatientName, ""),
                     d.GetSingleValueOrDefault(DicomTag.PatientID, ""), d.GetSingleValueOrDefault(DicomTag.PatientBirthDate, ""),
@@ -74,7 +77,10 @@ public static class DicomOps
             var client = Client(peer, callingAe);
             await client.AddRequestAsync(req);
             await client.SendAsync(ct);
-            return (OpResult.Success($"Nájdených štúdií: {list.Count}"), list.Where(s => s.StudyUid.Length > 0).ToList());
+            if (finalStatus is not null && finalStatus != DicomStatus.Success && finalStatus != DicomStatus.Cancel)
+                return (OpResult.Fail($"PACS odmietol vyhľadávanie (stav {finalStatus.Code:X4}: {finalStatus.Description}). Skontrolujte, či je AE titul tejto služby zaregistrovaný v PACS a či PACS podporuje hľadanie na úrovni štúdií."), list);
+            var found = list.Where(s => s.StudyUid.Length > 0).ToList();
+            return (OpResult.Success($"Nájdených štúdií: {found.Count}" + (found.Count == 0 ? " (PACS odpovedal bez výsledkov)" : "")), found);
         }
         catch (Exception ex) { return (OpResult.Fail(Describe(ex)), list); }
     }
