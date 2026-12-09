@@ -16,10 +16,17 @@ using StudySender.Host;
 // Dáta: %ProgramData%\StudySender (alebo STUDYSENDER_DATA). Konfigurácia: appsettings.json + settings.json v priečinku dát.
 var dataDir = Environment.GetEnvironmentVariable("STUDYSENDER_DATA")
               ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "StudySender");
+// [ZMENA 0.5.2 SLUŽBA 1053] Služba Windows štartuje s aktuálnym priečinkom System32. Pracovný priečinok a koreň obsahu nastavíme na priečinok aplikácie
+// a neošetrenú chybu pri štarte zapíšeme do <dáta>\logs\startup-error.log (inak by SCM hlásil len chybu 1053).
+Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    try { Directory.CreateDirectory(Path.Combine(dataDir, "logs")); File.AppendAllText(Path.Combine(dataDir, "logs", "startup-error.log"), $"{DateTime.Now:s} {e.ExceptionObject}\n"); } catch { }
+};
 var paths = new AppPaths(dataDir);
 Directory.CreateDirectory(paths.Data); Directory.CreateDirectory(paths.Certs); Directory.CreateDirectory(paths.Trusted);
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 builder.Host.UseWindowsService(o => o.ServiceName = "StudySender");
 builder.Configuration.AddJsonFile(Path.Combine(dataDir, "settings.json"), optional: true, reloadOnChange: false);
 // Log do súboru <dáta>\logs\app.log (rotácia 5 MB × 5). Nezapisujú sa údaje o pacientoch.
