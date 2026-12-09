@@ -410,4 +410,10 @@ I18N.add('cs', {
   "Import CSV: nových {a}, zmenených {b}, preskočených (už v zozname) {c}, chýb {d}": "Import CSV: nových {a}, změněných {b}, přeskočených (již v seznamu) {c}, chyb {d}",
   "Synchronizácia zlyhala: {a}": "Synchronizace selhala: {a}",
   "Chyba spojenia: {a}": "Chyba spojení: {a}",
+  "Podľa zoznamu účastníkov": "Podle seznamu účastníků",
+  "Identifikácia (AE)": "Identifikace (AE)",
+  "Na tlačidle:": "Na tlačítku:",
+  "Obnoviť každých (min, 0 = len ručne)": "Obnovit každých (min, 0 = jen ručně)",
+  "Aktívny": "Aktivní",
+  "Aktívna": "Aktivní",
 });

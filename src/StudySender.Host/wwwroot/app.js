@@ -40,16 +40,20 @@ function toast(msg, err) {
   const t = h('div', { class: 't' + (err ? ' e' : '') }, msg);
   $('#toast').append(t); setTimeout(() => t.remove(), err ? 8000 : 4000);
 }
-function modal(title, body, buttons) {
+function modal(title, body, buttons, opts) {
   const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) bg.remove(); } });
   const close = () => bg.remove();
   const acts = h('div', { class: 'acts' }, buttons(close));
-  bg.append(h('div', { class: 'modal', role: 'dialog', 'aria-label': title }, h('div', { class: 'ch' }, title), h('div', { class: 'cb' }, body), acts));
+  bg.append(h('div', { class: 'modal' + (opts && opts.grid ? ' mgrid' : ''), style: opts && opts.width ? 'max-width:' + opts.width + 'px' : null, role: 'dialog', 'aria-label': title }, h('div', { class: 'ch' }, title), h('div', { class: 'cb' + (opts && opts.grid ? ' g12' : '') }, body), acts));
   document.body.append(bg); return close;
 }
 const fmtDate = d => !d ? '' : /^\d{8}$/.test(d) ? `${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}` : d;
 const fmtTime = t => t ? new Date(t).toLocaleString(fmtLocale()) : '';
 const pname = n => (n || '').replace(/\^/g, ' ').trim();
+// [ZMENA 0.6.1 DIALÓGY] Kompaktné dialógy: 12-stĺpcová mriežka (gf = pole so šírkou v stĺpcoch, gs = nadpis skupiny, gsw = prepínač).
+const gf = (label, input, span) => h('label', { class: 'f', style: `grid-column:span ${span}` }, h('span', { class: 'lb' }, label), input);
+const gs = title => h('div', { class: 'gsec' }, title);
+const gsw = (label, cb, span) => h('label', { class: 'gsw', style: `grid-column:span ${span}` }, cb, h('span', { class: 'sw' }), h('span', {}, label));
 const field = (label, input, cls) => h('label', { class: 'f ' + (cls || '') }, h('span', { class: 'lb' }, label), input);
 const inp = (v, p) => h('input', { class: 'in', value: v ?? '', ...(p || {}) });
 const sel = (opts, v, p) => { const s = h('select', { class: 'in', ...(p || {}) }, opts.map(o => h('option', { value: o[0] }, o[1]))); s.value = v; return s; };

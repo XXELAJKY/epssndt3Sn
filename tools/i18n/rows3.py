@@ -145,4 +145,12 @@ R3 = [
 ("Import CSV: nových {a}, zmenených {b}, preskočených (už v zozname) {c}, chýb {d}","Import CSV: nových {a}, změněných {b}, přeskočených (již v seznamu) {c}, chyb {d}","CSV import: {a} new, {b} changed, {c} skipped (already in the list), {d} errors","Import CSV: nowych {a}, zmienionych {b}, pominiętych (już na liście) {c}, błędów {d}","CSV-import: új {a}, módosított {b}, kihagyott (már a listában) {c}, hiba {d}","CSV-Import: neu {a}, geändert {b}, übersprungen (bereits in der Liste) {c}, Fehler {d}"),
 ("Synchronizácia zlyhala: {a}","Synchronizace selhala: {a}","Synchronisation failed: {a}","Synchronizacja nie powiodła się: {a}","A szinkronizálás sikertelen: {a}","Synchronisierung fehlgeschlagen: {a}"),
 ("Chyba spojenia: {a}","Chyba spojení: {a}","Connection error: {a}","Błąd połączenia: {a}","Kapcsolati hiba: {a}","Verbindungsfehler: {a}"),
+("Režim adresy","Režim adresy","Address mode","Tryb adresu","Cím módja","Adressmodus"),
+("Podľa zoznamu účastníkov","Podle seznamu účastníků","From the participant list","Według listy uczestników","A résztvevők listája szerint","Nach Teilnehmerliste"),
+("Router IP / host (záloha)","Router IP / host (záloha)","Router IP / host (fallback)","IP / host routera (zapasowy)","Router IP / gazdagép (tartalék)","Router-IP / Host (Ersatz)"),
+("Identifikácia (AE)","Identifikace (AE)","Identification (AE)","Identyfikacja (AE)","Azonosítás (AE)","Identifikation (AE)"),
+("Na tlačidle:","Na tlačítku:","On the button:","Na przycisku:","A gombon:","Auf der Schaltfläche:"),
+("Obnoviť každých (min, 0 = len ručne)","Obnovit každých (min, 0 = jen ručně)","Refresh every (min, 0 = manual only)","Odświeżaj co (min, 0 = tylko ręcznie)","Frissítés minden (perc, 0 = csak kézzel)","Aktualisieren alle (Min., 0 = nur manuell)"),
+("Aktívny","Aktivní","Active","Aktywny","Aktív","Aktiv"),
+("Aktívna","Aktivní","Active","Aktywna","Aktív","Aktiv"),
 ]

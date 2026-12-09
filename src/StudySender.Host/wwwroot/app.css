@@ -99,3 +99,17 @@ tr.ser.sel td{background:#E3F3F6}
 /* [ZMENA 0.6.0 JAZYKY] Výber jazyka v tmavej hlavičke a na prihlasovacej karte */
 .ah-lang{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:6px;font:inherit;font-size:13px;padding:3px 6px;cursor:pointer;max-width:130px}
 .ah-lang option{color:#14202E;background:#fff}
+/* [ZMENA 0.6.1 DIALÓGY] Kompaktné dialógy PACS a inštancie */
+.modal .cb.g12{display:grid;grid-template-columns:repeat(12,1fr);gap:10px 12px;padding:14px 20px}
+.g12 .f{flex:none;min-width:0;justify-content:flex-end}.g12 .f input,.g12 .f select{width:100%}
+.gsec{grid-column:span 12;font-size:12px;font-weight:700;color:#0E2A47;border-bottom:1px solid #EDEDED;padding-bottom:3px;margin-top:4px}
+.gsw{display:flex;align-items:center;gap:8px;align-self:end;height:36px;cursor:pointer;font-size:13px}
+.gsw input{position:absolute;opacity:0;pointer-events:none}
+.gsw .sw{position:relative;width:36px;height:20px;border-radius:10px;background:#C9D3DE;flex:none;transition:background .15s}
+.gsw .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:8px;background:#fff;transition:left .15s}
+.gsw input:checked+.sw{background:#087F91}.gsw input:checked+.sw::after{left:18px}
+.gsw input:focus-visible+.sw{outline:2px solid #087F91;outline-offset:2px}
+.gp{align-self:end;height:36px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gp-l{font-size:12px;color:var(--mut)}.gp-b{padding:5px 12px;border-radius:6px;background:#E3F3F6;border:1px solid #9FD3DC;color:#0B5563;font-size:13px}
+.modal.mgrid .acts{padding:12px 20px}.modal.mgrid .acts .dng{margin-right:auto}
+@media (max-width:640px){.modal .cb.g12{grid-template-columns:1fr}.g12>*{grid-column:auto!important}}

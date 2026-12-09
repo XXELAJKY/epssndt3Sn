@@ -473,4 +473,12 @@ I18N.add('de', {
   "Import CSV: nových {a}, zmenených {b}, preskočených (už v zozname) {c}, chýb {d}": "CSV-Import: neu {a}, geändert {b}, übersprungen (bereits in der Liste) {c}, Fehler {d}",
   "Synchronizácia zlyhala: {a}": "Synchronisierung fehlgeschlagen: {a}",
   "Chyba spojenia: {a}": "Verbindungsfehler: {a}",
+  "Režim adresy": "Adressmodus",
+  "Podľa zoznamu účastníkov": "Nach Teilnehmerliste",
+  "Router IP / host (záloha)": "Router-IP / Host (Ersatz)",
+  "Identifikácia (AE)": "Identifikation (AE)",
+  "Na tlačidle:": "Auf der Schaltfläche:",
+  "Obnoviť každých (min, 0 = len ručne)": "Aktualisieren alle (Min., 0 = nur manuell)",
+  "Aktívny": "Aktiv",
+  "Aktívna": "Aktiv",
 });

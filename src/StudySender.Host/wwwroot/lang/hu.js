@@ -473,4 +473,12 @@ I18N.add('hu', {
   "Import CSV: nových {a}, zmenených {b}, preskočených (už v zozname) {c}, chýb {d}": "CSV-import: új {a}, módosított {b}, kihagyott (már a listában) {c}, hiba {d}",
   "Synchronizácia zlyhala: {a}": "A szinkronizálás sikertelen: {a}",
   "Chyba spojenia: {a}": "Kapcsolati hiba: {a}",
+  "Režim adresy": "Cím módja",
+  "Podľa zoznamu účastníkov": "A résztvevők listája szerint",
+  "Router IP / host (záloha)": "Router IP / gazdagép (tartalék)",
+  "Identifikácia (AE)": "Azonosítás (AE)",
+  "Na tlačidle:": "A gombon:",
+  "Obnoviť každých (min, 0 = len ručne)": "Frissítés minden (perc, 0 = csak kézzel)",
+  "Aktívny": "Aktív",
+  "Aktívna": "Aktív",
 });

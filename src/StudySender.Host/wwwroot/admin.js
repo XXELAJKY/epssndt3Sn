@@ -102,28 +102,27 @@ VIEWS.sluzby = async main => {
 
 function pacsDialog(p) {
   const f = { name: inp(p.name), host: inp(p.host), port: inp(p.port, { type: 'number' }), ae: inp(p.ae), active: h('input', { type: 'checkbox', checked: p.active }) };
-  modal(p.id ? T('Upraviť {a}', { a: p.name }) : 'Nový PACS', [field('Názov (napr. PACS1)', f.name), h('div', { class: 'row' }, field('IP / host', f.host), field('Port', f.port, 's')), field('AE Title PACS', f.ae), h('label', {}, f.active, ' Aktívny')], close => [
-    p.id && h('button', { class: 'btn dng', onclick: async () => { if (ask('Zmazať PACS aj pridelené prístupy?')) { await act(api('DELETE', `/admin/pacs/${p.id}`)); close(); render(); } } }, 'Zmazať'),
+  modal(p.id ? T('Upraviť {a}', { a: p.name }) : 'Nový PACS', [gf('Názov (napr. PACS1)', f.name, 7), gsw('Aktívny', f.active, 5), gf('IP / host', f.host, 6), gf('Port', f.port, 2), gf('AE Title PACS', f.ae, 4)], close => [
+    p.id ? h('button', { class: 'btn dng', onclick: async () => { if (ask('Zmazať PACS aj pridelené prístupy?')) { await act(api('DELETE', `/admin/pacs/${p.id}`)); close(); render(); } } }, 'Zmazať') : null,
     h('button', { class: 'btn', onclick: close }, 'Zrušiť'),
-    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/admin/pacs', { id: p.id, name: f.name.value, host: f.host.value, port: +f.port.value, ae: f.ae.value, active: f.active.checked }))) { close(); render(); } } }, 'Uložiť')]);
+    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/admin/pacs', { id: p.id, name: f.name.value, host: f.host.value, port: +f.port.value, ae: f.ae.value, active: f.active.checked }))) { close(); render(); } } }, 'Uložiť')], { grid: true, width: 520 });
 }
 
 function instDialog(i) {
   const f = { name: inp(i.name), kind: sel([[0, 'ePACS'], [1, 'mDEX'], [2, 'T3C']], i.kind), calling: inp(i.callingAe, { placeholder: 'prázdne = AE služby' }), test: inp(i.testAe, { placeholder: 'napr. test1.epweb' }),
-    mode: sel([[0, 'Podľa zoznamu (adresa účastníka)'], [1, 'Pevná adresa routera']], i.mode), host: inp(i.routerHost || ''), port: inp(i.routerPort ?? '', { type: 'number' }),
+    mode: sel([[0, 'Podľa zoznamu účastníkov'], [1, 'Pevná adresa routera']], i.mode), host: inp(i.routerHost || ''), port: inp(i.routerPort ?? '', { type: 'number' }),
     url: inp(i.listUrl || '', { placeholder: 'http://192.0.2.10:2388/downloads/getae.xml' }), iv: inp(i.listIntervalMin, { type: 'number', min: 0 }), active: h('input', { type: 'checkbox', checked: i.active }) };
-  const prev = h('div', { class: 'muted' });
+  const prev = h('div', { class: 'gp' });
   const KN = ['Epacs', 'Mdex', 'T3c'];
-  const drawPrev = () => { prev.replaceChildren(tr('Na tlačidle sa zobrazí: '), h('b', {}, instLabel(KN[+f.kind.value] || 'Epacs', f.name.value) || '…')); };
+  const drawPrev = () => { prev.replaceChildren(h('span', { class: 'gp-l' }, tr('Na tlačidle:')), h('b', { class: 'gp-b' }, instLabel(KN[+f.kind.value] || 'Epacs', f.name.value) || '…')); };
   f.name.addEventListener('input', drawPrev); f.kind.addEventListener('change', drawPrev); drawPrev();
-  modal(i.id ? T('Upraviť {a}', { a: i.name }) : 'Nová inštancia', [h('div', { class: 'row' }, field('Popiska (text na tlačidle, napr. (MLN))', f.name), field('Typ', f.kind, 's')),
-    prev,
-    field('DICOM adresa', f.mode), h('div', { class: 'row' }, field('Router IP / host', f.host), field('Router port', f.port, 's')),
-    h('div', { class: 'row' }, field('Calling AE', f.calling), field('Testovací AE (C-ECHO)', f.test)),
-    field('Adresa zoznamu (getae.xml)', f.url), field('Aktualizovať každých (min, 0 = len ručne)', f.iv, 's'), h('label', {}, f.active, ' Aktívna')], close => [
-    i.id && h('button', { class: 'btn dng', onclick: async () => { if (ask('Zmazať inštanciu, jej zoznam účastníkov a pridelené prístupy?')) { await act(api('DELETE', `/admin/instances/${i.id}`)); close(); render(); } } }, 'Zmazať'),
+  modal(i.id ? T('Upraviť {a}', { a: i.name }) : 'Nová inštancia', [gf('Popiska (text na tlačidle, napr. (MLN))', f.name, 5), gf('Typ', f.kind, 3), h('div', { class: 'gprev', style: 'grid-column:span 4' }, prev),
+    gs('DICOM adresa'), gf('Režim adresy', f.mode, 5), gf('Router IP / host (záloha)', f.host, 4), gf('Router port', f.port, 3),
+    gs('Identifikácia (AE)'), gf('Calling AE', f.calling, 4), gf('Testovací AE (C-ECHO)', f.test, 4), gsw('Aktívna', f.active, 4),
+    gs('Zoznam účastníkov'), gf('Adresa zoznamu (getae.xml)', f.url, 9), gf('Obnoviť každých (min, 0 = len ručne)', f.iv, 3)], close => [
+    i.id ? h('button', { class: 'btn dng', onclick: async () => { if (ask('Zmazať inštanciu, jej zoznam účastníkov a pridelené prístupy?')) { await act(api('DELETE', `/admin/instances/${i.id}`)); close(); render(); } } }, 'Zmazať') : null,
     h('button', { class: 'btn', onclick: close }, 'Zrušiť'),
-    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/admin/instances', { id: i.id, kind: +f.kind.value, name: f.name.value, callingAe: f.calling.value, testAe: f.test.value, routerHost: f.host.value, routerPort: num(f.port.value), mode: +f.mode.value, listUrl: f.url.value, listIntervalMin: +f.iv.value || 0, active: f.active.checked }))) { close(); render(); } } }, 'Uložiť')]);
+    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/admin/instances', { id: i.id, kind: +f.kind.value, name: f.name.value, callingAe: f.calling.value, testAe: f.test.value, routerHost: f.host.value, routerPort: num(f.port.value), mode: +f.mode.value, listUrl: f.url.value, listIntervalMin: +f.iv.value || 0, active: f.active.checked }))) { close(); render(); } } }, 'Uložiť')], { grid: true, width: 760 });
 }
 
 // ---------- používatelia ----------
@@ -162,7 +161,7 @@ function userDialog(u, access, pacs, insts) {
     h('tbody', {}, pacs.map(p => h('tr', {}, h('td', {}, p.name), insts.map(i => { const k = `${p.id}:${i.inst.id}`; return h('td', {}, boxes[k] = h('input', { type: 'checkbox', checked: has.has(k), 'aria-label': `${p.name} → ${i.inst.name}` })); })))));
   modal(u.id ? T('Upraviť {a}', { a: u.username }) : 'Nový používateľ', [h('div', { class: 'row' }, field('Používateľské meno', f.name), field('Zobrazené meno', f.disp)), h('div', { class: 'row' }, field('Rola', f.role), field('Jazyk rozhrania', f.lang), field('Heslo', f.pw)),
     h('label', {}, f.active, ' Aktívny'), h('div', { class: 'lb' }, 'Prístup – ktorý PACS môže posielať do ktorej služby'), pacs.length && insts.length ? h('div', { class: 'tw' }, matrix) : h('div', { class: 'muted' }, 'Najprv vytvorte zdroje a služby.')], close => [
-    u.id && h('button', { class: 'btn dng', onclick: async () => { if (ask(T('Zmazať používateľa {u}?', { u: u.username }))) { await act(api('DELETE', `/admin/users/${u.id}`)); close(); render(); } } }, 'Zmazať'),
+    u.id ? h('button', { class: 'btn dng', onclick: async () => { if (ask(T('Zmazať používateľa {u}?', { u: u.username }))) { await act(api('DELETE', `/admin/users/${u.id}`)); close(); render(); } } }, 'Zmazať') : null,
     h('button', { class: 'btn', onclick: close }, 'Zrušiť'),
     h('button', { class: 'btn pri', onclick: async () => {
       const acc = Object.entries(boxes).filter(([, b]) => b.checked).map(([k]) => { const [a, b] = k.split(':'); return { pacsId: +a, instanceId: +b }; });
