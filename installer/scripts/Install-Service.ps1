@@ -25,6 +25,10 @@ try {
   $svcName = 'StudySender'
   New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'certs') | Out-Null
+  # [ZMENA 0.5.4 PRÁVA CERTIFIKÁTU] Po predchádzajúcej inštalácii mohol súbor server.pfx ostať bez oprávnení (zlé dedenie) – SYSTEM ho nevedel prečítať a služba nenaštartovala.
+  # Pred zápisom prevezmeme vlastníctvo a oprávnenia resetujeme.
+  & takeown.exe /F $dataDir /R /D Y 2>&1 | Out-Null
+  & icacls.exe $dataDir /reset /T /C 2>&1 | Out-Null
   # [ZMENA 0.4.0 ZABEZPEČENIE] Priečinok s údajmi (databáza, kľúče, kód prvého správcu, log) je prístupný len SYSTEM a správcom.
   & icacls $dataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)(F)' 'BUILTIN\Administrators:(OI)(CI)(F)' | Out-Null
   Log "Prístupové práva priečinka $dataDir nastavené (SYSTEM, Administrators)."
@@ -55,7 +59,7 @@ try {
     $settings | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settingsFile -Encoding UTF8
     # prístup len SYSTEM a správcovia (obsahuje heslo k certifikátu)
     & icacls $settingsFile /inheritance:r /grant:r 'SYSTEM:(F)' 'BUILTIN\Administrators:(F)' | Out-Null
-    & icacls (Join-Path $dataDir 'certs') /inheritance:r /grant:r 'SYSTEM:(F)' 'BUILTIN\Administrators:(F)' | Out-Null
+    & icacls (Join-Path $dataDir 'certs') /inheritance:r /grant:r 'SYSTEM:(OI)(CI)(F)' 'BUILTIN\Administrators:(OI)(CI)(F)' | Out-Null
   } else { Log "settings.json už existuje, ponechaný." }
 
   # --- služba ---
