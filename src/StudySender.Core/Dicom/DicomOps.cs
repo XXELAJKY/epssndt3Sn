@@ -105,9 +105,12 @@ public static class DicomOps
             ds.AddOrUpdate(DicomTag.SeriesDescription, "");
             ds.AddOrUpdate(DicomTag.BodyPartExamined, "");
             ds.AddOrUpdate(DicomTag.NumberOfSeriesRelatedInstances, "");
+            DicomStatus? finalStatus = null;
             req.OnResponseReceived = (_, r) =>
             {
-                if (r.Status != DicomStatus.Pending || r.Dataset is null) return;
+                // [ZMENA 0.5.13 SÉRIE] Stav Pending s varovaním (FF01) sa predtým zahadzoval, preto zdroj "nevrátil žiadne série". Kontroluje sa DicomState, nie rovnosť so Pending.
+                if (r.Status.State != DicomState.Pending) finalStatus = r.Status;
+                if (r.Status.State != DicomState.Pending || r.Dataset is null) return;
                 var d = r.Dataset;
                 list.Add(new SeriesInfo(d.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, ""), d.GetSingleValueOrDefault(DicomTag.SeriesNumber, 0),
                     d.GetSingleValueOrDefault(DicomTag.Modality, ""), d.GetSingleValueOrDefault(DicomTag.SeriesDescription, ""),
@@ -116,6 +119,8 @@ public static class DicomOps
             var client = Client(peer, callingAe);
             await client.AddRequestAsync(req);
             await client.SendAsync(ct);
+            if (finalStatus is not null && finalStatus != DicomStatus.Success && finalStatus != DicomStatus.Cancel)
+                return (OpResult.Fail($"PACS odmietol vyhľadávanie sérií (stav {finalStatus.Code:X4}: {finalStatus.Description})."), list);
             var rows = list.Where(x => x.SeriesUid.Length > 0).OrderBy(x => x.Number).ThenBy(x => x.SeriesUid, StringComparer.Ordinal).ToList();
             return (OpResult.Success($"Nájdených sérií: {rows.Count}"), rows);
         }
