@@ -50,7 +50,7 @@ public static partial class Api
         {
             var u = Current(c, core);
             var support = conf["About:SupportUrl"]; if (support is not null && !(Uri.TryCreate(support, UriKind.Absolute, out var su) && su.Scheme == "https")) support = null;
-            return Results.Json(new { supportUrl = support, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
+            return Results.Json(new { supportUrl = support, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role } });
         });
 
         api.MapPost("/setup", (HttpContext c, SetupDto d) =>

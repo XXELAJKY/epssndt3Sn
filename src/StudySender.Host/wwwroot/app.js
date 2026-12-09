@@ -2,6 +2,8 @@
 /* Via.Imagia Teleradiology Gateway – klient. Všetok text z údajov sa vkladá cez textContent (bez innerHTML). © 2026 VIAIMAGIA.COM & Claude */
 const S = { user: null, state: null, access: [], timer: null };
 const KIND = { Epacs: 'ePACS', Mdex: 'mDEX', T3c: 'T3C' };
+// Text na tlačidle služby = typ + popiska (ak popiska už začína názvom typu, nezdvojuje sa).
+const instLabel = (kind, name) => { const k = KIND[kind] ?? kind ?? ''; const n = (name || '').trim(); return !k || n.toLowerCase().startsWith(k.toLowerCase()) ? n : `${k} ${n}`; };
 
 // Názov produktu sa vo všetkých jazykoch NEPREKLADÁ.
 const APP_NAME = 'Via.Imagia Teleradiology Gateway';
@@ -86,16 +88,23 @@ function render() {
   const items = NAV.filter(n => n[2](S.user));
   const view = cur === 'oaplikacii' ? ['oaplikacii', 'O aplikácii'] : (items.find(n => n[0] === cur) || items[0]);
   const main = h('main', {});
+  const logo = () => { const n = 'http://www.w3.org/2000/svg', svg = document.createElementNS(n, 'svg'); svg.setAttribute('width', 30); svg.setAttribute('height', 30); svg.setAttribute('viewBox', '0 0 30 30'); svg.setAttribute('aria-hidden', 'true');
+    [['15', '15', '9', 'none', '#fff', '4'], ['15', '15', '5', '#0A9BB0'], ['23', '7', '3', '#E6007E']].forEach(([cx, cy, r, fill, st, sw]) => { const c = document.createElementNS(n, 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', r); c.setAttribute('fill', fill); if (st) { c.setAttribute('stroke', st); c.setAttribute('stroke-width', sw); } svg.append(c); }); return svg; };
+  // [ZMENA 0.5.9 DIZAJN] Tmavá horná lišta cez celú šírku (logo, stav služby, používateľ), pod ňou menu a obsah – podľa schváleného dizajnu.
   root.append(h('div', { class: 'shell' },
-    h('nav', { class: 'side' }, h('div', { class: 'brand' }, 'Via.Imagia', h('small', {}, 'Teleradiology Gateway')),
-      items.map((n, i) => [i === 0 || items[i - 1][3] !== n[3] ? h('div', { class: 'lb navgrp' }, n[3]) : null, h('a', { class: 'nv' + (n[0] === view[0] ? ' on' : ''), href: '#' + n[0] }, n[1])]),
-      h('div', { class: 'grow' }),
-      h('div', { class: 'foot' }, S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS'),
-      h('div', { class: 'foot sidefoot' }, h('a', { class: 'infobtn' + (view[0] === 'oaplikacii' ? ' on' : ''), href: '#oaplikacii', title: 'O aplikácii', 'aria-label': 'O aplikácii' }, 'i'), h('span', {}, 'v' + (S.state.version || '')))),
-    h('div', {}, h('div', { class: 'top' }, h('h1', {}, view[1]), h('span', { style: 'flex:1' }),
-      h('span', { class: 'muted' }, `${S.user.display} · `, badge(S.user.role, 'info')),
-      h('button', { class: 'btn sm', onclick: changePassword }, 'Zmeniť heslo'),
-      h('button', { class: 'btn sm', onclick: async () => { await api('POST', '/logout'); S.user = null; render(); } }, 'Odhlásiť')), main)));
+    h('header', { class: 'apphead' }, logo(), h('div', {}, h('div', { class: 'ah-name' }, 'Via.Imagia'), h('div', { class: 'ah-sub' }, 'Teleradiology Gateway')),
+      h('span', { style: 'flex:1' }),
+      h('span', { class: 'ah-pill' }, h('i', { class: 'dot ok' }), `Služba beží${S.state.port ? ' · port ' + S.state.port : ''}`),
+      h('span', { class: 'ah-user' }, `${S.user.username || S.user.display} · ${S.user.role}`),
+      h('button', { class: 'ah-link', onclick: changePassword }, 'Zmeniť heslo'),
+      h('button', { class: 'ah-link', onclick: async () => { await api('POST', '/logout'); S.user = null; render(); } }, 'Odhlásiť')),
+    h('div', { class: 'body' },
+      h('nav', { class: 'side' },
+        items.map((n, i) => [i === 0 || items[i - 1][3] !== n[3] ? h('div', { class: 'lb navgrp' }, n[3]) : null, h('a', { class: 'nv' + (n[0] === view[0] ? ' on' : ''), href: '#' + n[0] }, n[1])]),
+        h('div', { class: 'grow' }),
+        h('div', { class: 'foot' }, S.state.https ? '🔒 HTTPS' : '⚠ Bez HTTPS'),
+        h('div', { class: 'foot sidefoot' }, h('a', { class: 'infobtn' + (view[0] === 'oaplikacii' ? ' on' : ''), href: '#oaplikacii', title: 'O aplikácii', 'aria-label': 'O aplikácii' }, 'i'), h('span', {}, 'v' + (S.state.version || '')))),
+      h('div', {}, h('div', { class: 'top' }, h('h1', {}, view[1])), main))));
   Promise.resolve().then(() => VIEWS[view[0]](main)).catch(e => toast(e.message, true));
 }
 
@@ -139,18 +148,18 @@ VIEWS.odoslat = main => {
   if (!S.access.length) return main.append(card('Nemáte pridelený prístup', h('div', { class: 'muted' }, 'Správca vám zatiaľ nepridelil žiadny zdroj a službu. Obráťte sa na správcu.')));
   const q = S.sender ||= { kind: null, inst: null, pacs: null, picked: new Set(), rcp: null, filter: 'all', studies: [], ser: {} };
   q.ser ||= {};
-  const kinds = [...new Set(S.access.map(a => a.kind))];
-  if (!kinds.includes(q.kind)) q.kind = kinds[0];
-  const insts = [...new Map(S.access.filter(a => a.kind === q.kind).map(a => [a.instanceId, a.instance]))];
-  if (!insts.some(i => i[0] === q.inst)) { q.inst = insts[0][0]; q.rcp = null; }
+  // [ZMENA 0.5.9 DIZAJN] Cieľová služba: každá nastavená služba má vlastné tlačidlo (typ + popiska), tlačidlá sú rovnako široké a zalamujú sa.
+  const svc = [...new Map(S.access.map(a => [a.instanceId, { id: a.instanceId, kind: a.kind, label: instLabel(a.kind, a.instance) }])).values()];
+  if (!svc.some(x => x.id === q.inst)) { q.inst = svc[0].id; q.kind = svc[0].kind; q.rcp = null; }
+  const insts = svc.map(x => [x.id, x.label]);
   const pacsList = S.access.filter(a => a.instanceId === q.inst);
   if (!pacsList.some(a => a.pacsId === q.pacs)) q.pacs = pacsList[0].pacsId;
 
-  main.append(h('div', { class: 'tabs' }, kinds.map(k => h('div', { class: 'tab' + (k === q.kind ? ' on' : ''), 'data-k': k, onclick: () => { q.kind = k; q.picked.clear(); q.ser = {}; q.rcp = null; render(); } }, KIND[k]))));
-
-  const instSel = sel(insts.map(i => [i[0], i[1]]), q.inst, { onchange: e => { q.inst = +e.target.value; q.rcp = null; render(); } });
   const pacsSel = sel(pacsList.map(a => [a.pacsId, a.pacs]), q.pacs, { onchange: e => { q.pacs = +e.target.value; q.studies = []; q.picked.clear(); q.ser = {}; render(); } });
-  main.append(card('Služba a zdroj', h('div', { class: 'row' }, field('Služba', instSel), field('Zdroj (PACS)', pacsSel))));
+  main.append(card('Cieľová služba a zdroj', [
+    h('div', { class: 'svcgrid' }, svc.map(x => h('button', { class: 'svcbtn' + (x.id === q.inst ? ' on' : ''), 'data-k': x.kind, 'aria-pressed': x.id === q.inst ? 'true' : 'false',
+      onclick: () => { if (x.id === q.inst) return; q.inst = x.id; q.kind = x.kind; q.picked.clear(); q.ser = {}; q.rcp = null; q.studies = []; render(); } }, h('i', { class: 'dot' }), h('span', {}, x.label)))),
+    h('div', { class: 'row', style: 'margin-top:12px' }, field('Zdroj (PACS)', pacsSel))]));
 
   // štúdie
   const f = { name: inp('', { placeholder: 'napr. Novák*' }), id: inp(''), from: inp('', { type: 'date' }), to: inp('', { type: 'date' }), mod: inp('', { placeholder: 'CT, MR…' }), acc: inp('') };

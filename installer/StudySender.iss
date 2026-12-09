@@ -3,7 +3,7 @@
 ; Zostavenie: build\Build-Installer.ps1 (pripraví publish a spustí ISCC)
 
 #define AppName "Via.Imagia Teleradiology Gateway"
-#define AppVersion "0.5.8"
+#define AppVersion "0.5.9"
 #define AppExe "StudySender.exe"
 #ifndef PublishDir
   #define PublishDir "..\build\publish"

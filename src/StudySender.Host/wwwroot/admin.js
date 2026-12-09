@@ -88,7 +88,7 @@ VIEWS.sluzby = async main => {
     h('div', {}, h('button', { class: 'btn pri', onclick: () => pacsDialog({ id: 0, name: '', host: '', port: 104, ae: '', active: true }) }, 'Pridať PACS'))],
     null));
   main.append(card('Inštancie služieb', [h('table', {}, h('thead', {}, h('tr', {}, ['Služba', 'Typ', 'Adresa', 'Zoznam', 'Stav', ''].map(t => h('th', {}, t)))),
-    h('tbody', {}, insts.map(({ inst: i }) => h('tr', {}, h('td', {}, i.name), h('td', {}, badge(KINDN[i.kind], 'info')), h('td', { class: 'mono' }, i.mode === 1 ? `pevná ${i.routerHost}:${i.routerPort}` : (i.routerHost ? `zo zoznamu (záloha ${i.routerHost}:${i.routerPort ?? ''})` : 'zo zoznamu')),
+    h('tbody', {}, insts.map(({ inst: i }) => h('tr', {}, h('td', {}, instLabel(['Epacs', 'Mdex', 'T3c'][i.kind], i.name)), h('td', {}, badge(KINDN[i.kind], 'info')), h('td', { class: 'mono' }, i.mode === 1 ? `pevná ${i.routerHost}:${i.routerPort}` : (i.routerHost ? `zo zoznamu (záloha ${i.routerHost}:${i.routerPort ?? ''})` : 'zo zoznamu')),
       h('td', {}, i.listUrl ? (i.listIntervalMin ? `každých ${i.listIntervalMin} min` : 'ručne') : '–'), h('td', {}, badge(i.active ? 'aktívna' : 'vypnutá', i.active ? 'ok' : 'off')),
       h('td', {}, h('button', { class: 'btn sm', onclick: () => instDialog(i) }, 'Upraviť'), ' ', h('button', { class: 'btn sm', onclick: () => act(api('POST', `/admin/instances/${i.id}/echo`)) }, 'Test spojenia')))))),
     h('div', {}, h('button', { class: 'btn pri', onclick: () => instDialog({ id: 0, kind: 0, name: '', callingAe: '', testAe: '', routerHost: '', routerPort: null, mode: 0, listUrl: '', listIntervalMin: 0, active: true }) }, 'Pridať inštanciu')),
@@ -112,7 +112,12 @@ function instDialog(i) {
   const f = { name: inp(i.name), kind: sel([[0, 'ePACS'], [1, 'mDEX'], [2, 'T3C']], i.kind), calling: inp(i.callingAe, { placeholder: 'prázdne = AE služby' }), test: inp(i.testAe, { placeholder: 'napr. test1.epweb' }),
     mode: sel([[0, 'Podľa zoznamu (adresa účastníka)'], [1, 'Pevná adresa routera']], i.mode), host: inp(i.routerHost || ''), port: inp(i.routerPort ?? '', { type: 'number' }),
     url: inp(i.listUrl || '', { placeholder: 'http://192.0.2.10:2388/downloads/getae.xml' }), iv: inp(i.listIntervalMin, { type: 'number', min: 0 }), active: h('input', { type: 'checkbox', checked: i.active }) };
-  modal(i.id ? `Upraviť ${i.name}` : 'Nová inštancia', [h('div', { class: 'row' }, field('Názov (napr. ePACS služba 1)', f.name), field('Typ', f.kind, 's')),
+  const prev = h('div', { class: 'muted' });
+  const KN = ['Epacs', 'Mdex', 'T3c'];
+  const drawPrev = () => { prev.replaceChildren('Na tlačidle sa zobrazí: ', h('b', {}, instLabel(KN[+f.kind.value] || 'Epacs', f.name.value) || '…')); };
+  f.name.addEventListener('input', drawPrev); f.kind.addEventListener('change', drawPrev); drawPrev();
+  modal(i.id ? `Upraviť ${i.name}` : 'Nová inštancia', [h('div', { class: 'row' }, field('Popiska (text na tlačidle, napr. (MLN))', f.name), field('Typ', f.kind, 's')),
+    prev,
     field('DICOM adresa', f.mode), h('div', { class: 'row' }, field('Router IP / host', f.host), field('Router port', f.port, 's')),
     h('div', { class: 'row' }, field('Calling AE', f.calling), field('Testovací AE (C-ECHO)', f.test)),
     field('Adresa zoznamu (getae.xml)', f.url), field('Aktualizovať každých (min, 0 = len ručne)', f.iv, 's'), h('label', {}, f.active, ' Aktívna')], close => [
