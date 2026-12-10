@@ -33,6 +33,14 @@ public static partial class Api
         return u is { Active: true } ? u : null;
     }
 
+    /// <summary>[ZMENA 0.8.0 AI] Dvojice PACS × služba, ktoré môže používateľ reálne použiť: bežné služby podľa roly odosielateľa, ciele AI podľa oprávnenia AI.</summary>
+    private static List<AccessPair> Allowed(AppUser u, AppCore core)
+    {
+        var inst = core.Config.Instances().ToDictionary(i => i.Id);
+        var ai = core.Config.CanAi(u); var send = Roles.CanSend(u.Role);
+        return core.Config.EffectiveAccess(u).Where(a => inst.TryGetValue(a.InstanceId, out var i) && (i.Kind == ServiceKind.Ai ? ai : send)).ToList();
+    }
+
     private static ClaimsPrincipal Principal(AppUser u) => new(new ClaimsIdentity(
         [new Claim(ClaimTypes.NameIdentifier, u.Id.ToString()), new Claim(ClaimTypes.Name, u.Username), new Claim(ClaimTypes.Role, u.Role)],
         CookieAuthenticationDefaults.AuthenticationScheme));
@@ -50,7 +58,7 @@ public static partial class Api
         {
             var u = Current(c, core);
             var support = conf["About:SupportUrl"]; if (support is not null && !(Uri.TryCreate(support, UriKind.Absolute, out var su) && su.Scheme == "https")) support = null; var supportText = conf["About:SupportText"]; if (supportText is { Length: > 120 }) supportText = supportText[..120];
-            return Results.Json(new { host = Environment.MachineName, supportUrl = support, supportText, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role, lang = cfg.UserLang(u.Id) } });
+            return Results.Json(new { host = Environment.MachineName, supportUrl = support, supportText, version = (typeof(Api).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : ""), setup = !cfg.AnyAdmin(), https = core.Cert.Current is not null, port = (cfg.GetSetting<ServerSettings>("server").Port is var pp && pp > 0 ? pp : conf.GetValue("Server:Port", 8449)), ldap = cfg.GetSetting<LdapSettings>("ldap").Enabled, user = u is null ? null : new { u.Id, u.Username, u.Display, u.Role, lang = cfg.UserLang(u.Id), ai = cfg.CanAi(u), preview = cfg.CanPreview(u), previewAuto = cfg.Features().PreviewAutoThumbs } });
         });
 
         api.MapPost("/setup", (HttpContext c, SetupDto d) =>
@@ -141,15 +149,22 @@ public static partial class Api
             var u = Current(c, core)!;
             var pacs = cfg.Pacs().Where(p => p.Active).ToDictionary(p => p.Id);
             var inst = cfg.Instances().Where(i => i.Active).ToDictionary(i => i.Id);
-            var pairs = cfg.EffectiveAccess(u).Where(a => pacs.ContainsKey(a.PacsId) && inst.ContainsKey(a.InstanceId)).Select(a => new
-            { pacsId = a.PacsId, pacs = pacs[a.PacsId].Name, instanceId = a.InstanceId, instance = inst[a.InstanceId].Name, kind = inst[a.InstanceId].Kind.ToString() });
-            return Results.Json(Roles.CanSend(u.Role) ? pairs : []);
+            var pairs = Allowed(u, core).Where(a => pacs.ContainsKey(a.PacsId) && inst.ContainsKey(a.InstanceId)).Select(a => new
+            {
+                pacsId = a.PacsId, pacs = pacs[a.PacsId].Name, instanceId = a.InstanceId, instance = inst[a.InstanceId].Name, kind = inst[a.InstanceId].Kind.ToString(),
+                // cieľ AI: údaje na zobrazenie pred odoslaním (adresa, AE title) a či treba potvrdenie
+                address = inst[a.InstanceId].Kind == ServiceKind.Ai ? $"{inst[a.InstanceId].RouterHost}:{inst[a.InstanceId].RouterPort}" : null,
+                calledAe = inst[a.InstanceId].Kind == ServiceKind.Ai ? inst[a.InstanceId].TestAe : null,
+                callingAe = inst[a.InstanceId].Kind == ServiceKind.Ai ? (string.IsNullOrWhiteSpace(inst[a.InstanceId].CallingAe) ? cfg.GetSetting<GeneralSettings>("general").EffectiveAe : inst[a.InstanceId].CallingAe) : null,
+                confirm = inst[a.InstanceId].Kind == ServiceKind.Ai ? inst[a.InstanceId].Confirm : true,
+            });
+            return Results.Json(pairs);
         });
 
-        sender.MapPost("/studies/search", async (HttpContext c, StudySearchDto d, CancellationToken ct) =>
+        user.MapPost("/studies/search", async (HttpContext c, StudySearchDto d, CancellationToken ct) =>
         {
             var u = Current(c, core)!;
-            if (!cfg.EffectiveAccess(u).Any(a => a.PacsId == d.PacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
+            if (!Allowed(u, core).Any(a => a.PacsId == d.PacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
             var pacs = cfg.PacsById(d.PacsId);
             if (pacs is not { Active: true }) return Err("Zdroj nie je dostupný.");
             var ae = cfg.GetSetting<GeneralSettings>("general").EffectiveAe;
@@ -159,11 +174,11 @@ public static partial class Api
         });
 
         // [ZMENA 0.5.0 SÉRIE] Zoznam sérií jedného štúdia (načíta sa až po rozbalení riadku).
-        sender.MapGet("/studies/series", async (HttpContext c, int pacsId, string studyUid, CancellationToken ct) =>
+        user.MapGet("/studies/series", async (HttpContext c, int pacsId, string studyUid, CancellationToken ct) =>
         {
             var u = Current(c, core)!;
             if (!UidRx().IsMatch(studyUid ?? "")) return Err("Neplatný identifikátor štúdie.");
-            if (!cfg.EffectiveAccess(u).Any(a => a.PacsId == pacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
+            if (!Allowed(u, core).Any(a => a.PacsId == pacsId)) return Err("K tomuto zdroju nemáte prístup.", 403);
             var pacs = cfg.PacsById(pacsId);
             if (pacs is not { Active: true }) return Err("Zdroj nie je dostupný.");
             var ae = cfg.GetSetting<GeneralSettings>("general").EffectiveAe;
@@ -218,15 +233,131 @@ public static partial class Api
             return Results.Json(new { ok = true, sprava = $"Zaradených štúdií: {ids.Count}", ids });
         });
 
+        // ---------- [ZMENA 0.8.0 AI] odoslanie do AI ----------
+        user.MapPost("/ai/send", (HttpContext c, AiSendDto d) =>
+        {
+            var u = Current(c, core)!;
+            if (!cfg.CanAi(u)) return Err("Odoslanie do AI nemáte povolené.", 403);
+            if (d.StudyUids is not { Count: > 0 and <= 200 }) return Err("Vyberte 1 až 200 štúdií.");
+            if (d.StudyUids.Any(s => !UidRx().IsMatch(s))) return Err("Neplatný identifikátor štúdie.");
+            if (!cfg.HasAiAccess(u, d.PacsId, d.InstanceId)) return Err("Táto kombinácia zdroja a cieľa AI vám nie je pridelená.", 403);
+            var inst = cfg.InstanceById(d.InstanceId)!;
+            if (inst.Confirm && d.Confirmed != true) return Err("Odoslanie nebolo potvrdené. Potvrďte, že ste overili cieľ AI.");
+            var studies = d.StudyUids.Distinct().ToList();
+            var seriesBy = d.Series ?? [];
+            foreach (var (st, list) in seriesBy)
+            {
+                if (!studies.Contains(st)) return Err("Výber sérií sa týka štúdie, ktorá nie je vybraná.");
+                if (list is not { Count: > 0 and <= 1000 } || list.Any(x => !UidRx().IsMatch(x))) return Err("Neplatný výber sérií.");
+            }
+            var ids = studies.Select(s => cfg.EnqueueJob(u.Username, d.PacsId, d.InstanceId, inst.TestAe, s, seriesBy.TryGetValue(s, out var sl) ? sl.Distinct().ToList() : null)).ToList();
+            var partial = seriesBy.Count; var seriesTotal = seriesBy.Values.Sum(l => l.Distinct().Count());
+            cfg.Audit(u.Username, "odoslanie-ai-zaradené", d.InstanceId, $"AE {inst.TestAe} · {ids.Count} štúdií" + (partial > 0 ? $", z toho {partial} s výberom sérií (spolu {seriesTotal} sérií)" : ""));
+            core.Runner.Wake();
+            return Results.Json(new { ok = true, sprava = $"Zaradených štúdií: {ids.Count}", ids });
+        });
+
+        // Test cieľa AI pre používateľa s pridelením (C-ECHO na uloženú adresu).
+        user.MapPost("/ai/echo", async (HttpContext c, AiEchoDto d, CancellationToken ct) =>
+        {
+            var u = Current(c, core)!;
+            if (!cfg.HasAiAccess(u, d.PacsId, d.InstanceId)) return Err("Tento cieľ AI vám nie je pridelený.", 403);
+            var inst = cfg.InstanceById(d.InstanceId)!;
+            var ae = string.IsNullOrWhiteSpace(inst.CallingAe) ? cfg.GetSetting<GeneralSettings>("general").EffectiveAe : inst.CallingAe.Trim();
+            return Op(await DicomOps.EchoAsync(new DicomPeer(inst.RouterHost!.Trim(), inst.RouterPort!.Value, inst.TestAe.Trim()), ae, ct, TimeSpan.FromSeconds(inst.TimeoutSec)));
+        });
+
+        // ---------- [ZMENA 0.8.0 NÁHĽAD] náhľad štúdií ----------
+        var previews = app.Services.GetRequiredService<StudySender.Core.Preview.PreviewService>();
+
+        (PacsSource? Pacs, IResult? Error) PreviewGate(HttpContext c, int pacsId, string? study, string? series = null, string? sop = null, bool needSeries = false, bool needSop = false)
+        {
+            var u = Current(c, core)!;
+            if (!cfg.CanPreview(u)) return (null, Err("Náhľad štúdií nemáte povolený.", 403));
+            if (!UidRx().IsMatch(study ?? "")) return (null, Err("Neplatný identifikátor štúdie."));
+            if (needSeries && !UidRx().IsMatch(series ?? "")) return (null, Err("Neplatný identifikátor série."));
+            if (needSop && !UidRx().IsMatch(sop ?? "")) return (null, Err("Neplatný identifikátor objektu."));
+            if (!Allowed(u, core).Any(a => a.PacsId == pacsId)) return (null, Err("K tomuto zdroju nemáte prístup.", 403));
+            var pacs = cfg.PacsById(pacsId);
+            return pacs is { Active: true } ? (pacs, null) : (null, Err("Zdroj nie je dostupný."));
+        }
+
+        // Otvorenie náhľadu: zoznam sérií + záznam do denníka (len UID štúdie, nie meno).
+        user.MapGet("/preview/open", async (HttpContext c, int pacsId, string studyUid, CancellationToken ct) =>
+        {
+            var (pacs, err) = PreviewGate(c, pacsId, studyUid); if (err is not null) return err;
+            var u = Current(c, core)!;
+            var (res, series) = await DicomOps.FindSeriesAsync(new DicomPeer(pacs!.Host, pacs.Port, pacs.Ae), cfg.GetSetting<GeneralSettings>("general").EffectiveAe, studyUid, ct);
+            cfg.Audit(u.Username, "náhľad-štúdie", null, $"Zdroj {pacs.Name} · štúdia {studyUid}");
+            var f = cfg.Features();
+            return res.Ok ? Results.Json(new { series, auto = f.PreviewAutoThumbs, max = f.PreviewMaxImages }) : Err(res.Message, 502);
+        });
+
+        user.MapGet("/preview/instances", async (HttpContext c, int pacsId, string studyUid, string seriesUid, CancellationToken ct) =>
+        {
+            var (pacs, err) = PreviewGate(c, pacsId, studyUid, seriesUid, needSeries: true); if (err is not null) return err;
+            var (res, items) = await DicomOps.FindInstancesAsync(new DicomPeer(pacs!.Host, pacs.Port, pacs.Ae), cfg.GetSetting<GeneralSettings>("general").EffectiveAe, studyUid, seriesUid, ct);
+            if (!res.Ok) return Err(res.Message, 502);
+            var max = cfg.Features().PreviewMaxImages;
+            return Results.Json(new { items = items.Take(max).Select(i => i.SopUid), total = items.Count, truncated = items.Count > max });
+        });
+
+        async Task<(string? File, IResult? Error)> PreviewFile(HttpContext c, int pacsId, string studyUid, string seriesUid, string sop, CancellationToken ct)
+        {
+            var (pacs, err) = PreviewGate(c, pacsId, studyUid, seriesUid, sop, true, true); if (err is not null) return (null, err);
+            try { return (await previews.EnsureAsync(pacs!, cfg.GetSetting<GeneralSettings>("general").EffectiveAe, studyUid, seriesUid, sop, ct), null); }
+            catch (StudySender.Core.Preview.PreviewUnavailableException ex) { return (null, Err(ex.Message, 502)); }
+        }
+        IResult Unavailable(string m, string? typ = null) => Results.Json(new { chyba = m, typ }, statusCode: 415);
+
+        user.MapGet("/preview/image", async (HttpContext c, int pacsId, string studyUid, string seriesUid, string sop, int? max, double? wc, double? ww, int? frame, CancellationToken ct) =>
+        {
+            var (file, err) = await PreviewFile(c, pacsId, studyUid, seriesUid, sop, ct); if (err is not null) return err;
+            try
+            {
+                var kind = StudySender.Core.Preview.PreviewService.Classify(file!);
+                if (kind != StudySender.Core.Preview.PreviewKind.Image) return Unavailable("Objekt nie je obraz.", kind.ToString().ToLowerInvariant());
+                var img = previews.Render(file!, max ?? 512, wc, ww, frame ?? 0);
+                c.Response.Headers["Cache-Control"] = "private, max-age=300";
+                c.Response.Headers["X-Frames"] = img.Frames.ToString();
+                c.Response.Headers["X-Window"] = $"{img.Wc:0.#};{img.Ww:0.#}";
+                c.Response.Headers["X-Size"] = $"{img.Width}x{img.Height}";
+                return Results.File(img.Png, "image/png");
+            }
+            catch (StudySender.Core.Preview.PreviewUnavailableException ex) { return Unavailable(ex.Message, "image"); }
+        });
+
+        user.MapGet("/preview/pdf", async (HttpContext c, int pacsId, string studyUid, string seriesUid, string sop, CancellationToken ct) =>
+        {
+            var (file, err) = await PreviewFile(c, pacsId, studyUid, seriesUid, sop, ct); if (err is not null) return err;
+            try
+            {
+                var bytes = StudySender.Core.Preview.PreviewService.ReadPdf(file!);
+                c.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                c.Response.Headers["Content-Disposition"] = "inline; filename=\"dokument.pdf\"";
+                c.Response.Headers["Cache-Control"] = "private, max-age=300";
+                return Results.File(bytes, "application/pdf");
+            }
+            catch (StudySender.Core.Preview.PreviewUnavailableException ex) { return Unavailable(ex.Message, "pdf"); }
+        });
+
+        user.MapGet("/preview/sr", async (HttpContext c, int pacsId, string studyUid, string seriesUid, string sop, CancellationToken ct) =>
+        {
+            var (file, err) = await PreviewFile(c, pacsId, studyUid, seriesUid, sop, ct); if (err is not null) return err;
+            try { return Results.Json(StudySender.Core.Preview.PreviewService.ReadSr(file!)); }
+            catch (StudySender.Core.Preview.PreviewUnavailableException ex) { return Unavailable(ex.Message, "sr"); }
+        });
+
         user.MapGet("/jobs", (HttpContext c) =>
         {
             var u = Current(c, core)!;
             var rows = cfg.Jobs(u.Role == Roles.Admin ? null : u.Username);
-            var inst = cfg.Instances().ToDictionary(i => i.Id, i => i.Name);
+            var instAll = cfg.Instances().ToDictionary(i => i.Id);
+            var inst = instAll.ToDictionary(i => i.Key, i => i.Value.Name);
             var pacs = cfg.Pacs().ToDictionary(p => p.Id, p => p.Name);
             return Results.Json(rows.Select(j => new
             {
-                j.Id, j.Created, j.User, pacs = pacs.GetValueOrDefault(j.PacsId, "?"), instance = inst.GetValueOrDefault(j.InstanceId, "?"), j.RecipientAe,
+                j.Id, j.Created, j.User, pacs = pacs.GetValueOrDefault(j.PacsId, "?"), instance = inst.GetValueOrDefault(j.InstanceId, "?"), kind = instAll.TryGetValue(j.InstanceId, out var ik) ? ik.Kind.ToString() : "", j.RecipientAe,
                 j.Status, j.Total, j.Sent, j.Message, j.Finished,
             }));
         });
@@ -284,6 +415,24 @@ public static partial class Api
             return Op(await DicomOps.EchoAsync(new DicomPeer(p.Host, p.Port, p.Ae), cfg.GetSetting<GeneralSettings>("general").EffectiveAe, ct));
         });
 
+        // --- [ZMENA 0.8.0 AI] vypínače a oprávnenia (AI, náhľad) ---
+        admin.MapGet("/features", () => Results.Json(cfg.Features()));
+        admin.MapPut("/features", (HttpContext c, FeatureSettings f) =>
+        {
+            var old = cfg.Features();
+            var r = cfg.SaveFeatures(f);
+            if (r.Ok) cfg.Audit(Who(c), "nastavenia-uložené", null, $"AI {(f.AiEnabled ? "zapnuté" : "vypnuté")}, náhľad {(f.PreviewEnabled ? "zapnutý" : "vypnutý")}" + (old.AiEnabled != f.AiEnabled || old.PreviewEnabled != f.PreviewEnabled ? " (zmena vypínača)" : ""));
+            return Op(r);
+        });
+
+        // Test cieľa AI podľa hodnôt vo formulári (bez uloženia).
+        admin.MapPost("/ai/echo", async (AiEchoTestDto d, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(d.Host) || d.Port is not > 0 and <= 65535 || string.IsNullOrWhiteSpace(d.CalledAe) || !AeRules.IsValid(d.CalledAe.Trim())) return Err("Vyplňte adresu, port a AE title cieľa.");
+            var ae = string.IsNullOrWhiteSpace(d.CallingAe) ? cfg.GetSetting<GeneralSettings>("general").EffectiveAe : d.CallingAe.Trim();
+            return Op(await DicomOps.EchoAsync(new DicomPeer(d.Host.Trim(), d.Port.Value, d.CalledAe.Trim()), ae, ct, TimeSpan.FromSeconds(Math.Clamp(d.TimeoutSec ?? 60, 5, 600))));
+        });
+
         // --- inštancie ---
         admin.MapGet("/instances", () => Results.Json(cfg.Instances().Select(i => new { inst = i, active = core.Participants.CountActive(i.Id), last = core.Participants.GetRuns(i.Id, 1).FirstOrDefault() })));
         admin.MapPost("/instances", (HttpContext c, ServiceInstance s) => { var r = cfg.SaveInstance(s); if (r.Ok) cfg.Audit(Who(c), "služba-uložená", null, s.Name); return Op(r); });
@@ -291,6 +440,13 @@ public static partial class Api
         admin.MapPost("/instances/{id:int}/echo", async (int id, CancellationToken ct) =>
         {
             var inst = cfg.InstanceById(id); if (inst is null) return Err("Služba neexistuje.", 404);
+            if (inst.Kind == ServiceKind.Ai)
+            {
+                // [ZMENA 0.8.0 AI] Cieľ AI: C-ECHO priamo na uloženú adresu, port a AE title cieľa.
+                if (string.IsNullOrWhiteSpace(inst.RouterHost) || inst.RouterPort is null || string.IsNullOrWhiteSpace(inst.TestAe)) return Err("Vyplňte adresu, port a AE title cieľa a uložte ho.");
+                var aeAi = string.IsNullOrWhiteSpace(inst.CallingAe) ? cfg.GetSetting<GeneralSettings>("general").EffectiveAe : inst.CallingAe.Trim();
+                return Op(await DicomOps.EchoAsync(new DicomPeer(inst.RouterHost!.Trim(), inst.RouterPort.Value, inst.TestAe.Trim()), aeAi, ct, TimeSpan.FromSeconds(inst.TimeoutSec)));
+            }
             if (string.IsNullOrWhiteSpace(inst.TestAe)) return Err("Nastavte testovací AE (napr. test1.epweb) a uložte službu.");
             var rcp = core.Participants.Get(id, inst.TestAe) ?? new Participant(inst.TestAe, inst.TestAe, inst.TestAe, "", null, null, true, true, Origin.Manual, "", DateTimeOffset.Now);
             var addr = AddressResolver.Resolve(rcp, new InstanceNetwork(inst.Mode, inst.RouterHost, inst.RouterPort));
@@ -356,7 +512,7 @@ public static partial class Api
         admin.MapGet("/users", () => Results.Json(cfg.Users().Select(u => new { user = u, access = cfg.AccessOf(u.Id), lang = cfg.UserLang(u.Id) })));
         admin.MapPost("/users", (HttpContext c, UserDto d) =>
         {
-            var r = cfg.SaveUser(new AppUser(d.Id, d.Username ?? "", d.Display ?? "", d.Role ?? "", d.Id == 0 ? "local" : (cfg.UserById(d.Id)?.Source ?? "local"), d.Active, null), d.Password);
+            var r = cfg.SaveUser(new AppUser(d.Id, d.Username ?? "", d.Display ?? "", d.Role ?? "", d.Id == 0 ? "local" : (cfg.UserById(d.Id)?.Source ?? "local"), d.Active, null, d.AiPerm, d.PreviewPerm), d.Password);
             if (r.Ok) { var id = d.Id != 0 ? d.Id : cfg.UserByName(d.Username ?? "")!.Id; if (d.Access is not null) cfg.SetAccess(id, d.Access); if (d.Lang is not null) cfg.SetUserLang(id, d.Lang); cfg.Audit(Who(c), "používateľ-uložený", null, d.Username ?? ""); }
             return Op(r);
         });
@@ -511,9 +667,12 @@ public sealed record PasswordDto(string? Old, string? New);
 public sealed record StudySearchDto(int PacsId, string? PatientName, string? PatientId, string? DateFrom, string? DateTo, string? Modality, string? Accession);
 public sealed record FavDto(int Instance, string? Ae);
 public sealed record SendDto(int PacsId, int InstanceId, string? RecipientAe, List<string>? StudyUids, bool? Confirmed, Dictionary<string, List<string>>? Series = null);
+public sealed record AiSendDto(int PacsId, int InstanceId, List<string>? StudyUids, bool? Confirmed, Dictionary<string, List<string>>? Series = null);
+public sealed record AiEchoDto(int PacsId, int InstanceId);
+public sealed record AiEchoTestDto(string? Host, int? Port, string? CalledAe, string? CallingAe, int? TimeoutSec);
 public sealed record CsvDto(string? Text);
 public sealed record ClearDto(bool IncludeManual, string? Confirm);
-public sealed record UserDto(int Id, string? Username, string? Display, string? Role, bool Active, string? Password, List<AccessPair>? Access, string? Lang = null);
+public sealed record UserDto(int Id, string? Username, string? Display, string? Role, bool Active, string? Password, List<AccessPair>? Access, string? Lang = null, bool? AiPerm = null, bool? PreviewPerm = null);
 public sealed record LangDto(string? Lang);
 public sealed record SmtpTestDto(SmtpSettings? Settings, string? To);
 public sealed record PfxDto(string? FileName, string? DataBase64, string? Password);

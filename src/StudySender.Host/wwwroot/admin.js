@@ -1,7 +1,8 @@
 'use strict';
 /* Administrácia: účastníci, služby, používatelia, server, notifikácie. © 2026 VIAIMAGIA.COM & Claude */
-const KINDN = ['ePACS', 'mDEX', 'T3C'];
+const KINDN = ['ePACS', 'mDEX', 'T3C', 'AI'];
 const ROLES = ['Recepcia', 'Laborant', 'Lekár', 'Marketing', 'Admin'];
+const KN4 = ['Epacs', 'Mdex', 'T3c', 'Ai'];
 const num = v => (v === '' || v == null) ? null : +v;
 
 // ---------- zoznam účastníkov ----------
@@ -88,11 +89,25 @@ VIEWS.sluzby = async main => {
     h('div', {}, h('button', { class: 'btn pri', onclick: () => pacsDialog({ id: 0, name: '', host: '', port: 104, ae: '', active: true }) }, 'Pridať PACS'))],
     null));
   main.append(card('Inštancie služieb', [h('table', {}, h('thead', {}, h('tr', {}, ['Služba', 'Typ', 'Adresa', 'Zoznam', 'Stav', ''].map(t => h('th', {}, t)))),
-    h('tbody', {}, insts.map(({ inst: i }) => h('tr', {}, h('td', {}, instLabel(['Epacs', 'Mdex', 'T3c'][i.kind], i.name)), h('td', {}, badge(KINDN[i.kind], 'info')), h('td', { class: 'mono' }, i.mode === 1 ? T('pevná {a}', { a: i.routerHost + ':' + i.routerPort }) : (i.routerHost ? T('zo zoznamu (záloha {a})', { a: i.routerHost + ':' + (i.routerPort ?? '') }) : 'zo zoznamu')),
+    h('tbody', {}, insts.filter(x => x.inst.kind !== 3).map(({ inst: i }) => h('tr', {}, h('td', {}, instLabel(KN4[i.kind], i.name)), h('td', {}, badge(KINDN[i.kind], 'info')), h('td', { class: 'mono' }, i.mode === 1 ? T('pevná {a}', { a: i.routerHost + ':' + i.routerPort }) : (i.routerHost ? T('zo zoznamu (záloha {a})', { a: i.routerHost + ':' + (i.routerPort ?? '') }) : 'zo zoznamu')),
       h('td', {}, i.listUrl ? (i.listIntervalMin ? T('každých {a} min', { a: i.listIntervalMin }) : 'ručne') : '–'), h('td', {}, badge(i.active ? 'aktívna' : 'vypnutá', i.active ? 'ok' : 'off')),
       h('td', {}, h('button', { class: 'btn sm', onclick: () => instDialog(i) }, 'Upraviť'), ' ', h('button', { class: 'btn sm', onclick: () => act(api('POST', `/admin/instances/${i.id}/echo`)) }, 'Test spojenia')))))),
     h('div', {}, h('button', { class: 'btn pri', onclick: () => instDialog({ id: 0, kind: 0, name: '', callingAe: '', testAe: '', routerHost: '', routerPort: null, mode: 0, listUrl: '', listIntervalMin: 0, active: true }) }, 'Pridať inštanciu')),
     h('div', { class: 'muted' }, 'ePACS: IP a port zo zoznamu. mDEX: IP zo zoznamu, port z inštancie. T3C: IP aj port z inštancie. Režim „pevná adresa“ použije vždy adresu inštancie.')]));
+
+  // [ZMENA 0.8.0 AI] Ciele AI: zoznam s aktiváciou/deaktiváciou, pridanie cieľa a globálny vypínač sekcie „Odoslanie do AI“.
+  const feat = await api('GET', '/admin/features');
+  const aiRows = insts.filter(x => x.inst.kind === 3);
+  const toggle = (on, onchange) => h('label', { class: 'gsw tgl' }, h('input', { type: 'checkbox', checked: on, onchange: e => onchange(e.target.checked, e.target) }), h('span', { class: 'sw' }));
+  const gAi = toggle(feat.aiEnabled, async (v, el) => { feat.aiEnabled = v; if (!await act(api('PUT', '/admin/features', feat))) { feat.aiEnabled = !v; el.checked = !v; } });
+  main.append(card('Ciele AI (Odoslanie do AI)', [
+    h('div', { class: 'row', style: 'align-items:center' }, gAi, h('div', {}, h('b', {}, 'Odoslanie do AI povoliť globálne'), h('div', { class: 'muted' }, 'Po vypnutí zmizne celá sekcia „Odoslanie do AI“ z menu pre všetkých. Ciele a pridelenia ostanú zachované.'))),
+    aiRows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Cieľ', 'Adresa', 'AE title', 'Potvrdenie', 'Aktívny', ''].map(t => h('th', {}, t)))),
+      h('tbody', {}, aiRows.map(({ inst: i }) => h('tr', {}, h('td', {}, h('b', {}, i.name)), h('td', { class: 'mono' }, `${i.routerHost}:${i.routerPort}`), h('td', { class: 'mono' }, i.testAe), h('td', {}, i.confirm ? 'áno' : 'nie'),
+        h('td', {}, toggle(i.active, async (v, el) => { const r = await act(api('POST', '/admin/instances', { ...i, active: v })); if (!r) el.checked = !v; else i.active = v; })),
+        h('td', {}, h('button', { class: 'btn sm', onclick: () => aiDialog(i) }, 'Upraviť'), ' ', h('button', { class: 'btn sm', onclick: () => act(api('POST', `/admin/instances/${i.id}/echo`)) }, 'Test spojenia')))))) : h('div', { class: 'muted' }, 'Zatiaľ nie je nastavený žiadny cieľ AI.'),
+    h('div', {}, h('button', { class: 'btn pri', onclick: () => aiDialog({ id: 0, kind: 3, name: '', callingAe: '', testAe: '', routerHost: '', routerPort: 104, mode: 1, listUrl: '', listIntervalMin: 0, active: true, timeoutSec: 60, confirm: true }) }, 'Pridať cieľ AI')),
+    h('div', { class: 'muted' }, 'Cieľ AI je pevný DICOM uzol (bez zoznamu účastníkov). Prideľuje sa používateľom v časti „Používatelia a roly“ rovnako ako ePACS, mDEX a T3C.')]));
 
   const g = { ae: inp(gen.localAe), batch: inp(gen.storeBatch, { type: 'number' }), cache: inp(gen.cacheDir), scp: inp(gen.moveScpPort, { type: 'number' }) };
   main.append(card('Všeobecné nastavenia', [h('div', { class: 'row' }, field('AE Title služby (Calling AE)', g.ae), field('Dávka C-STORE (objekty na spojenie)', g.batch, 's'), field('Priečinok cache', g.cache), field('Port SCP pre C-MOVE (0 = vypnuté)', g.scp, 's')),
@@ -113,7 +128,7 @@ function instDialog(i) {
     mode: sel([[0, 'Podľa zoznamu účastníkov'], [1, 'Pevná adresa routera']], i.mode), host: inp(i.routerHost || ''), port: inp(i.routerPort ?? '', { type: 'number' }),
     url: inp(i.listUrl || '', { placeholder: 'http://192.0.2.10:2388/downloads/getae.xml' }), iv: inp(i.listIntervalMin, { type: 'number', min: 0 }), active: h('input', { type: 'checkbox', checked: i.active }) };
   const prev = h('div', { class: 'gp' });
-  const KN = ['Epacs', 'Mdex', 'T3c'];
+  const KN = KN4;
   const drawPrev = () => { prev.replaceChildren(h('span', { class: 'gp-l' }, tr('Na tlačidle:')), h('b', { class: 'gp-b' }, instLabel(KN[+f.kind.value] || 'Epacs', f.name.value) || '…')); };
   f.name.addEventListener('input', drawPrev); f.kind.addEventListener('change', drawPrev); drawPrev();
   modal(i.id ? T('Upraviť {a}', { a: i.name }) : 'Nová inštancia', [gf('Popiska (text na tlačidle, napr. (MLN))', f.name, 5), gf('Typ', f.kind, 3), h('div', { class: 'gprev', style: 'grid-column:span 4' }, prev),
@@ -122,13 +137,29 @@ function instDialog(i) {
     gs('Zoznam účastníkov'), gf('Adresa zoznamu (getae.xml)', f.url, 9), gf('Obnoviť každých (min, 0 = len ručne)', f.iv, 3)], close => [
     i.id ? h('button', { class: 'btn dng', onclick: async () => { if (ask('Zmazať inštanciu, jej zoznam účastníkov a pridelené prístupy?')) { await act(api('DELETE', `/admin/instances/${i.id}`)); close(); render(); } } }, 'Zmazať') : null,
     h('button', { class: 'btn', onclick: close }, 'Zrušiť'),
-    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/admin/instances', { id: i.id, kind: +f.kind.value, name: f.name.value, callingAe: f.calling.value, testAe: f.test.value, routerHost: f.host.value, routerPort: num(f.port.value), mode: +f.mode.value, listUrl: f.url.value, listIntervalMin: +f.iv.value || 0, active: f.active.checked }))) { close(); render(); } } }, 'Uložiť')], { grid: true, width: 760 });
+    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/admin/instances', { id: i.id, kind: +f.kind.value, name: f.name.value, callingAe: f.calling.value, testAe: f.test.value, routerHost: f.host.value, routerPort: num(f.port.value), mode: +f.mode.value, listUrl: f.url.value, listIntervalMin: +f.iv.value || 0, active: f.active.checked, timeoutSec: i.timeoutSec || 60, confirm: i.confirm !== false }))) { close(); render(); } } }, 'Uložiť')], { grid: true, width: 760 });
+}
+
+// [ZMENA 0.8.0 AI] Kompaktný dialóg cieľa AI (názov, adresa, port, AE title, Calling AE, časový limit, zapnutý, potvrdenie, test).
+function aiDialog(i) {
+  const f = { name: inp(i.name), active: h('input', { type: 'checkbox', checked: i.active }), host: inp(i.routerHost || ''), port: inp(i.routerPort ?? 104, { type: 'number' }), ae: inp(i.testAe || '', { placeholder: 'napr. AI1' }),
+    calling: inp(i.callingAe || '', { placeholder: 'prázdne = AE služby' }), to: inp(i.timeoutSec ?? 60, { type: 'number', min: 5, max: 600 }), cf: h('input', { type: 'checkbox', checked: i.confirm !== false }) };
+  const out = h('span', { class: 'muted' });
+  modal(i.id ? T('Upraviť {a}', { a: i.name }) : 'Nový cieľ AI', [gf('Názov (text na tlačidle)', f.name, 8), gsw('Zapnutý', f.active, 4),
+    gs('DICOM adresa (pevná)'), gf('Adresa (IP / názov)', f.host, 6), gf('Port', f.port, 2), gf('AE title cieľa (Called AE)', f.ae, 4),
+    gs('Spojenie a bezpečnosť'), gf('Calling AE', f.calling, 4), gf('Časový limit (s)', f.to, 3), gsw('Pred odoslaním opýtať potvrdenie', f.cf, 5)], close => [
+    i.id ? h('button', { class: 'btn dng', onclick: async () => { if (ask('Zmazať cieľ AI a pridelené prístupy?')) { await act(api('DELETE', `/admin/instances/${i.id}`)); close(); render(); } } }, 'Zmazať') : null,
+    h('button', { class: 'btn', onclick: async e => { e.target.disabled = true; out.className = 'muted'; out.textContent = tr('Testujem…');
+      try { const r = await api('POST', '/admin/ai/echo', { host: f.host.value, port: num(f.port.value), calledAe: f.ae.value, callingAe: f.calling.value, timeoutSec: +f.to.value || 60 }); out.className = 'okt'; out.textContent = '✓ ' + r.sprava; } catch (x) { out.className = 'err'; out.textContent = '✗ ' + x.message; } e.target.disabled = false; } }, 'Otestovať (C-ECHO)'), out,
+    h('span', { style: 'flex:1' }),
+    h('button', { class: 'btn', onclick: close }, 'Zrušiť'),
+    h('button', { class: 'btn pri', onclick: async () => { if (await act(api('POST', '/admin/instances', { id: i.id, kind: 3, name: f.name.value, callingAe: f.calling.value, testAe: f.ae.value, routerHost: f.host.value, routerPort: num(f.port.value), mode: 1, listUrl: '', listIntervalMin: 0, active: f.active.checked, timeoutSec: +f.to.value || 60, confirm: f.cf.checked }))) { close(); render(); } } }, 'Uložiť')], { grid: true, width: 700 });
 }
 
 // ---------- používatelia ----------
 VIEWS.pouzivatelia = async main => {
   const [users, pacs, insts, ldap] = await Promise.all([api('GET', '/admin/users'), api('GET', '/admin/pacs'), api('GET', '/admin/instances'), api('GET', '/admin/ldap')]);
-  const pn = Object.fromEntries(pacs.map(p => [p.id, p.name])), inn = Object.fromEntries(insts.map(i => [i.inst.id, i.inst.name]));
+  const pn = Object.fromEntries(pacs.map(p => [p.id, p.name])), inn = Object.fromEntries(insts.map(i => [i.inst.id, (i.inst.kind === 3 ? 'AI · ' : '') + i.inst.name]));
   main.append(card('Používatelia', [h('table', {}, h('thead', {}, h('tr', {}, ['Meno', 'Zobrazené meno', 'Rola', 'Jazyk', 'Zdroj účtu', 'Prístupy (PACS → služba)', 'Stav', ''].map(t => h('th', {}, t)))),
     h('tbody', {}, users.map(({ user: u, access, lang }) => (u.lang = lang, h('tr', {}, h('td', {}, u.username), h('td', {}, u.display), h('td', {}, badge(u.role, 'info')), h('td', {}, (I18N.langs.find(x => x[0] === lang) || ['', '–'])[1]), h('td', {}, u.source === 'ldap' ? 'AD/LDAP' : 'lokálny'),
       h('td', {}, access.length ? access.map(a => badge(`${pn[a.pacsId] ?? '?'} → ${inn[a.instanceId] ?? '?'}`, 'off')).flatMap(b => [b, ' ']) : h('span', { class: 'muted' }, u.role === 'Marketing' ? 'nepoužíva odosielanie' : 'žiadne')),
@@ -138,6 +169,14 @@ VIEWS.pouzivatelia = async main => {
   main.append(card('Roly a oprávnenia', h('table', { class: 'matrix' }, h('thead', {}, h('tr', {}, ['Oprávnenie', ...ROLES].map(t => h('th', {}, t)))),
     h('tbody', {}, [['Hľadať štúdie a odosielať', 1, 1, 1, 0, 1], ['Obľúbení a naposledy (vlastné)', 1, 1, 1, 0, 1], ['Fronta: vlastné prenosy', 1, 1, 1, 0, 1], ['Denník: vlastné záznamy', 1, 1, 1, 1, 1], ['Denník: celý a export', 0, 0, 0, 1, 1],
       ['Zoznam účastníkov, služby, používatelia, server, notifikácie', 0, 0, 0, 0, 1]].map(r => h('tr', {}, h('td', {}, r[0]), r.slice(1).map(v => h('td', {}, v ? '✓' : '–'))))))));
+
+  // [ZMENA 0.8.0 AI] Konfigurovateľné oprávnenia rolí: odoslanie do AI a náhľad štúdií (správca má vždy; výnimku možno nastaviť pri používateľovi).
+  const feat = await api('GET', '/admin/features');
+  const rbox = (map, r) => h('input', { type: 'checkbox', checked: r === 'Admin' ? true : !!map[r], disabled: r === 'Admin', 'aria-label': r, onchange: e => { map[r] = e.target.checked; } });
+  main.append(card('Oprávnenia rolí: AI a náhľad (nastaviteľné)', [h('table', { class: 'matrix' }, h('thead', {}, h('tr', {}, ['Oprávnenie', ...ROLES].map(t => h('th', {}, t)))),
+      h('tbody', {}, [['Odoslať do AI', feat.roleAi], ['Náhľad štúdií', feat.rolePreview]].map(([t, m]) => h('tr', {}, h('td', {}, t), ROLES.map(r => h('td', {}, rbox(m, r))))))),
+    h('div', { class: 'muted' }, 'Globálne vypínače sú v časti Služby a inštancie (AI) a Server (náhľad). Pri konkrétnom používateľovi možno oprávnenie prepísať.'),
+    h('div', {}, h('button', { class: 'btn pri', onclick: () => act(api('PUT', '/admin/features', feat)) }, 'Uložiť oprávnenia'))]));
 
   const L = ldap.s, l = { en: h('input', { type: 'checkbox', checked: L.enabled }), srv: inp(L.server), port: inp(L.port, { type: 'number' }), sec: sel([[0, 'LDAPS (SSL/TLS)'], [1, 'StartTLS'], [2, 'Bez šifrovania']], L.security),
     base: inp(L.baseDn), bind: inp(L.bindDn), pw: inp('', { type: 'password', placeholder: ldap.hasPassword ? '(uložené – ponechať)' : '' }), attr: inp(L.userAttribute), skip: h('input', { type: 'checkbox', checked: L.skipCertificateCheck }),
@@ -154,23 +193,25 @@ VIEWS.pouzivatelia = async main => {
 };
 
 function userDialog(u, access, pacs, insts) {
-  const f = { name: inp(u.username, { disabled: !!u.id }), disp: inp(u.display), role: sel(ROLES.map(r => [r, r]), u.role), lang: sel([['', '(podľa výberu pri prihlásení)'], ...I18N.langs], u.lang || ''), pw: inp('', { type: 'password', autocomplete: 'new-password', placeholder: u.id ? '(ponechať súčasné)' : 'aspoň 10 znakov' }), active: h('input', { type: 'checkbox', checked: u.active }) };
+  const f = { name: inp(u.username, { disabled: !!u.id }), disp: inp(u.display), role: sel(ROLES.map(r => [r, r]), u.role), lang: sel([['', '(podľa výberu pri prihlásení)'], ...I18N.langs], u.lang || ''),
+    ai: sel([['', 'Podľa roly'], ['1', 'Povolené'], ['0', 'Zakázané']], u.aiPerm == null ? '' : (u.aiPerm ? '1' : '0')), pv: sel([['', 'Podľa roly'], ['1', 'Povolený'], ['0', 'Zakázaný']], u.previewPerm == null ? '' : (u.previewPerm ? '1' : '0')), pw: inp('', { type: 'password', autocomplete: 'new-password', placeholder: u.id ? '(ponechať súčasné)' : 'aspoň 10 znakov' }), active: h('input', { type: 'checkbox', checked: u.active }) };
   const has = new Set(access.map(a => `${a.pacsId}:${a.instanceId}`));
   const boxes = {};
-  const matrix = h('table', { class: 'matrix' }, h('thead', {}, h('tr', {}, [h('th', {}, 'PACS'), ...insts.map(i => h('th', {}, i.inst.name))])),
+  const matrix = h('table', { class: 'matrix' }, h('thead', {}, h('tr', {}, [h('th', {}, 'PACS'), ...insts.map(i => h('th', {}, (i.inst.kind === 3 ? 'AI · ' : '') + i.inst.name))])),
     h('tbody', {}, pacs.map(p => h('tr', {}, h('td', {}, p.name), insts.map(i => { const k = `${p.id}:${i.inst.id}`; return h('td', {}, boxes[k] = h('input', { type: 'checkbox', checked: has.has(k), 'aria-label': `${p.name} → ${i.inst.name}` })); })))));
-  modal(u.id ? T('Upraviť {a}', { a: u.username }) : 'Nový používateľ', [h('div', { class: 'row' }, field('Používateľské meno', f.name), field('Zobrazené meno', f.disp)), h('div', { class: 'row' }, field('Rola', f.role), field('Jazyk rozhrania', f.lang), field('Heslo', f.pw)),
+  modal(u.id ? T('Upraviť {a}', { a: u.username }) : 'Nový používateľ', [h('div', { class: 'row' }, field('Používateľské meno', f.name), field('Zobrazené meno', f.disp)), h('div', { class: 'row' }, field('Rola', f.role), field('Jazyk rozhrania', f.lang), field('Heslo', f.pw)), h('div', { class: 'row' }, field('Odoslanie do AI', f.ai), field('Náhľad štúdií', f.pv)),
     h('label', {}, f.active, ' Aktívny'), h('div', { class: 'lb' }, 'Prístup – ktorý PACS môže posielať do ktorej služby'), pacs.length && insts.length ? h('div', { class: 'tw' }, matrix) : h('div', { class: 'muted' }, 'Najprv vytvorte zdroje a služby.')], close => [
     u.id ? h('button', { class: 'btn dng', onclick: async () => { if (ask(T('Zmazať používateľa {u}?', { u: u.username }))) { await act(api('DELETE', `/admin/users/${u.id}`)); close(); render(); } } }, 'Zmazať') : null,
     h('button', { class: 'btn', onclick: close }, 'Zrušiť'),
     h('button', { class: 'btn pri', onclick: async () => {
       const acc = Object.entries(boxes).filter(([, b]) => b.checked).map(([k]) => { const [a, b] = k.split(':'); return { pacsId: +a, instanceId: +b }; });
-      if (await act(api('POST', '/admin/users', { id: u.id, username: f.name.value, display: f.disp.value, role: f.role.value, active: f.active.checked, password: f.pw.value || null, access: acc, lang: f.lang.value }))) { close(); render(); } } }, 'Uložiť')]);
+      if (await act(api('POST', '/admin/users', { id: u.id, username: f.name.value, display: f.disp.value, role: f.role.value, active: f.active.checked, password: f.pw.value || null, access: acc, lang: f.lang.value, aiPerm: f.ai.value === '' ? null : f.ai.value === '1', previewPerm: f.pv.value === '' ? null : f.pv.value === '1' }))) { close(); render(); } } }, 'Uložiť')]);
 }
 
 // ---------- server a SSL ----------
 VIEWS.server = async main => {
   const s = await api('GET', '/admin/server');
+  const feat = await api('GET', '/admin/features');
   const port = inp(s.port, { type: 'number' });
   const fwBox = h('input', { type: 'checkbox', checked: s.firewall }), fw = h('label', {}, fwBox, ' Spravovať pravidlo firewallu (pri zmene portu sa prepíše samo)');
   main.append(card('Server', [h('div', { class: 'row' }, field('Port (HTTPS)', port, 's'), fw, h('button', { class: 'btn', onclick: async () => {
@@ -183,6 +224,15 @@ VIEWS.server = async main => {
     h('div', { class: 'muted' }, 'Zmena portu a prvé zapnutie HTTPS sa prejavia po reštarte. Výmena certifikátu platí ihneď.')]));
 
   const c = s.cert;
+  // [ZMENA 0.8.0 NÁHĽAD] Vypínač a limity náhľadu štúdií (zaťaženie zdrojového PACS).
+  const pv = { en: h('input', { type: 'checkbox', checked: feat.previewEnabled }), auto: h('input', { type: 'checkbox', checked: feat.previewAutoThumbs }), conc: inp(feat.previewConcurrency, { type: 'number', min: 1, max: 8 }),
+    max: inp(feat.previewMaxImages, { type: 'number' }), min: inp(feat.previewCacheMin, { type: 'number' }), mb: inp(feat.previewCacheMb, { type: 'number' }) };
+  main.append(card('Náhľad štúdií', [h('label', {}, pv.en, ' Povoliť náhľad štúdií (hlavný vypínač)'),
+    h('div', { class: 'muted' }, 'Po vypnutí zmizne ikona oka a brána nesiahne na PACS kvôli náhľadu. Výber sérií v tabuľke ostáva. Zmena platí ihneď, bez reštartu služby.'),
+    h('div', { class: 'row' }, field('Súbežné načítania', pv.conc, 's'), field('Max. obrazov na sériu', pv.max, 's'), field('Cache náhľadu (min.)', pv.min, 's'), field('Max. veľkosť cache (MB)', pv.mb, 's')),
+    h('label', {}, pv.auto, ' Načítať miniatúry sérií automaticky (vypnuté = šetrí PACS pri veľkých štúdiách)'),
+    h('div', {}, h('button', { class: 'btn pri', onclick: () => act(api('PUT', '/admin/features', { ...feat, previewEnabled: pv.en.checked, previewAutoThumbs: pv.auto.checked, previewConcurrency: +pv.conc.value, previewMaxImages: +pv.max.value, previewCacheMin: +pv.min.value, previewCacheMb: +pv.mb.value })) }, 'Uložiť'))]));
+
   main.append(card('SSL certifikát', [c ? h('div', { class: 'kv' }, [['Subjekt', c.subject], ['Vydavateľ', c.issuer], ['Platí do', fmtTime(c.notAfter) + ' ' + T('(zostáva {a} dní)', { a: c.daysLeft })], ['Názvy DNS', (c.dnsNames || []).join(', ') || '–'], ['Odtlačok', c.thumbprint], ['Typ', c.selfSigned ? 'self-signed' : 'podpísaný']].map(([k, v]) => [h('span', { class: 'muted' }, k), h('span', { class: k === 'Odtlačok' ? 'mono' : '' }, v)]))
     : h('div', { class: 'err' }, 'HTTPS nie je zapnuté. Nahrajte certifikát alebo vytvorte self-signed a reštartujte službu.')]));
 

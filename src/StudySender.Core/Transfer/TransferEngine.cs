@@ -28,12 +28,26 @@ public sealed class TransferEngine(ConfigStore config, ParticipantStore particip
         var pacs = config.PacsById(job.PacsId);
         var inst = config.InstanceById(job.InstanceId);
         if (pacs is null || inst is null) return Fail("Zdroj alebo služba už neexistuje.");
-        var recipient = participants.Get(inst.Id, job.RecipientAe);
-        if (recipient is null) return Fail($"Príjemca {job.RecipientAe} nie je v zozname.");
-        if (!recipient.Active || !recipient.Accept) return Fail($"Príjemca {job.RecipientAe} neprijíma štúdie.");
-
-        var addr = AddressResolver.Resolve(recipient, new InstanceNetwork(inst.Mode, inst.RouterHost, inst.RouterPort));
-        if (!addr.Ok) return Fail(addr.Error!);
+        // [ZMENA 0.8.0 AI] Cieľ AI je pevný DICOM uzol (adresa, port a AE title v nastavení služby); príjemca sa nehľadá v zozname účastníkov.
+        var isAi = inst.Kind == ServiceKind.Ai;
+        Participant? recipient = null;
+        (string Host, int Port) endpoint;
+        string calledAe;
+        if (isAi)
+        {
+            if (!inst.Active) return Fail($"Cieľ AI {inst.Name} je vypnutý.");
+            if (string.IsNullOrWhiteSpace(inst.RouterHost) || inst.RouterPort is null || string.IsNullOrWhiteSpace(inst.TestAe)) return Fail("Cieľ AI nemá úplnú adresu (adresa, port, AE title).");
+            endpoint = (inst.RouterHost!.Trim(), inst.RouterPort.Value); calledAe = inst.TestAe.Trim();
+        }
+        else
+        {
+            recipient = participants.Get(inst.Id, job.RecipientAe);
+            if (recipient is null) return Fail($"Príjemca {job.RecipientAe} nie je v zozname.");
+            if (!recipient.Active || !recipient.Accept) return Fail($"Príjemca {job.RecipientAe} neprijíma štúdie.");
+            var addr = AddressResolver.Resolve(recipient, new InstanceNetwork(inst.Mode, inst.RouterHost, inst.RouterPort));
+            if (!addr.Ok) return Fail(addr.Error!);
+            endpoint = (addr.Endpoint!.Host, addr.Endpoint.Port); calledAe = recipient.Ae;
+        }
 
         var general = config.GetSetting<GeneralSettings>("general");
         var ae = string.IsNullOrWhiteSpace(inst.CallingAe) ? general.EffectiveAe : inst.CallingAe.Trim();
@@ -42,7 +56,7 @@ public sealed class TransferEngine(ConfigStore config, ParticipantStore particip
         var series = job.Series is { Count: > 0 } ? job.Series : null;   // null = celé štúdium
         var what = series is null ? "" : $" ({series.Count} {(series.Count == 1 ? "séria" : series.Count < 5 ? "série" : "sérií")})";
         var source = new DicomPeer(pacs.Host, pacs.Port, pacs.Ae);
-        var target = new DicomPeer(addr.Endpoint!.Host, addr.Endpoint.Port, recipient.Ae);
+        var target = new DicomPeer(endpoint.Host, endpoint.Port, calledAe);
 
         try
         {
@@ -66,7 +80,7 @@ public sealed class TransferEngine(ConfigStore config, ParticipantStore particip
 
             report("Prebieha", files.Length, 0, $"Odosielam cez {target.Host}:{target.Port} (Calling AE {ae}, Called AE {target.CalledAe})");
             var (store, sent) = await DicomOps.StoreFilesAsync(new DicomPeer(target.Host, target.Port, target.CalledAe), ae, files, general.StoreBatch,
-                n => report("Prebieha", files.Length, n, $"C-STORE → {target.CalledAe}: {n}/{files.Length}"), ct);
+                n => report("Prebieha", files.Length, n, $"C-STORE → {target.CalledAe}: {n}/{files.Length}"), ct, isAi ? TimeSpan.FromSeconds(inst.TimeoutSec) : null);
             if (!store.Ok) return new TransferOutcome(false, $"C-STORE {target.CalledAe}: {store.Message}", files.Length, sent);
 
             return new TransferOutcome(true, $"Odoslané: {sent} objektov{what} príjemcovi {target.CalledAe}", files.Length, sent);

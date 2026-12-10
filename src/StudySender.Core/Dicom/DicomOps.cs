@@ -21,23 +21,23 @@ public static class DicomOps
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
-    private static IDicomClient Client(DicomPeer p, string callingAe)
+    private static IDicomClient Client(DicomPeer p, string callingAe, TimeSpan? timeout = null)
     {
         var c = DicomClientFactory.Create(p.Host, p.Port, false, callingAe, p.CalledAe);
         c.ServiceOptions.LogDimseDatasets = false;   // do logov žiadne údaje o pacientoch
-        c.ServiceOptions.RequestTimeout = Timeout;
+        c.ServiceOptions.RequestTimeout = timeout ?? Timeout;
         c.ServiceOptions.LogDataPDUs = false;
         return c;
     }
 
-    public static async Task<OpResult> EchoAsync(DicomPeer peer, string callingAe, CancellationToken ct = default)
+    public static async Task<OpResult> EchoAsync(DicomPeer peer, string callingAe, CancellationToken ct = default, TimeSpan? timeout = null)
     {
         // [ZMENA 0.5.12 ECHO] Výsledok vždy uvádza cieľ (host:port), Called a Calling AE a čas, aby sa dalo zistiť, prečo test zlyhal.
         var ctx = $"cieľ {peer.Host}:{peer.Port} · Called AE {peer.CalledAe} · Calling AE {callingAe}";
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var client = Client(peer, callingAe);
+            var client = Client(peer, callingAe, timeout);
             DicomStatus? status = null;
             await client.AddRequestAsync(new DicomCEchoRequest { OnResponseReceived = (_, r) => status = r.Status });
             await client.SendAsync(ct);
@@ -188,7 +188,7 @@ public static class DicomOps
 
     /// <summary>Odošle súbory na router po dávkach (predvolene 200). Súbory sa neupravujú. Vráti počet úspešne odoslaných.</summary>
     public static async Task<(OpResult Result, int Sent)> StoreFilesAsync(DicomPeer peer, string callingAe, IReadOnlyList<string> files, int batch,
-        Action<int>? progress = null, CancellationToken ct = default)
+        Action<int>? progress = null, CancellationToken ct = default, TimeSpan? timeout = null)
     {
         var sent = 0;
         try
@@ -198,7 +198,7 @@ public static class DicomOps
                 var failed = 0; var answered = 0;
                 string? firstError = null;
                 using var linger = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                var client = Client(peer, callingAe);
+                var client = Client(peer, callingAe, timeout);
                 foreach (var f in chunk)
                 {
                     var req = new DicomCStoreRequest(f);
@@ -221,12 +221,76 @@ public static class DicomOps
         catch (Exception ex) { return (OpResult.Fail(Describe(ex)), sent); }
     }
 
+    // ---------- [ZMENA 0.8.0 NÁHĽAD] objekty série a stiahnutie jedného objektu pre náhľad ----------
+
+    public sealed record InstanceRef(string SopUid, int Number);
+
+    /// <summary>Zoznam objektov jednej série (C-FIND na úrovni IMAGE), zoradený podľa čísla obrazu.</summary>
+    public static async Task<(OpResult Result, List<InstanceRef> Items)> FindInstancesAsync(DicomPeer peer, string callingAe, string studyUid, string seriesUid, CancellationToken ct = default)
+    {
+        var list = new List<InstanceRef>();
+        try
+        {
+            var req = new DicomCFindRequest(DicomQueryRetrieveLevel.Image);
+            var ds = req.Dataset;
+            ds.AddOrUpdate(DicomTag.StudyInstanceUID, studyUid);
+            ds.AddOrUpdate(DicomTag.SeriesInstanceUID, seriesUid);
+            ds.AddOrUpdate(DicomTag.SOPInstanceUID, "");
+            ds.AddOrUpdate(DicomTag.InstanceNumber, "");
+            DicomStatus? finalStatus = null;
+            req.OnResponseReceived = (_, r) =>
+            {
+                if (r.Status.State != DicomState.Pending) finalStatus = r.Status;
+                if (r.Status.State != DicomState.Pending || r.Dataset is null) return;
+                var d = r.Dataset;
+                list.Add(new InstanceRef(d.GetSingleValueOrDefault(DicomTag.SOPInstanceUID, ""), d.GetSingleValueOrDefault(DicomTag.InstanceNumber, 0)));
+            };
+            var client = Client(peer, callingAe);
+            await client.AddRequestAsync(req);
+            await client.SendAsync(ct);
+            if (finalStatus is not null && finalStatus != DicomStatus.Success && finalStatus != DicomStatus.Cancel)
+                return (OpResult.Fail($"PACS odmietol vyhľadávanie objektov (stav {finalStatus.Code:X4}: {finalStatus.Description})."), list);
+            var rows = list.Where(x => x.SopUid.Length > 0).OrderBy(x => x.Number).ThenBy(x => x.SopUid, StringComparer.Ordinal).ToList();
+            return (OpResult.Success($"Objektov: {rows.Count}"), rows);
+        }
+        catch (Exception ex) { return (OpResult.Fail(Describe(ex)), list); }
+    }
+
+    /// <summary>Stiahne jeden objekt (C-GET na úrovni IMAGE) do súboru <paramref name="file"/> – len pre náhľad, nič sa neodosiela.</summary>
+    public static async Task<OpResult> GetInstanceAsync(DicomPeer peer, string callingAe, string studyUid, string seriesUid, string sopUid, string file, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var got = false;
+        try
+        {
+            var client = Client(peer, callingAe);
+            client.AdditionalPresentationContexts.AddRange(StoragePresentationContexts());
+            client.OnCStoreRequest = async req =>
+            {
+                await req.File.SaveAsync(file);
+                got = true;
+                return new DicomCStoreResponse(req, DicomStatus.Success);
+            };
+            DicomStatus? bad = null;
+            await client.AddRequestAsync(new DicomCGetRequest(studyUid, seriesUid, sopUid)
+            {
+                OnResponseReceived = (_, r) => { if (r.Status.State != DicomState.Pending && r.Status != DicomStatus.Success && r.Status.State != DicomState.Warning) bad ??= r.Status; }
+            });
+            await client.SendAsync(ct);
+            return got ? OpResult.Success("OK") : OpResult.Fail(bad is null ? "PACS nevrátil objekt." : $"C-GET skončil so stavom {St(bad)}.");
+        }
+        catch (Exception ex) { return OpResult.Fail(Describe(ex)); }
+    }
+
     // ---------- pomocné ----------
 
+    // [ZMENA 0.8.0 SR/DOC] Okrem obrazov sa pri C-GET navrhujú aj SR (vrátane KO), PDF dokumenty, presentation state a waveform, inak by PACS tieto objekty
+    // neposlal (a štúdium by sa odoslalo neúplné). Spolu ~82 kontextov, limit asociácie je 128.
     private static IEnumerable<DicomPresentationContext> StoragePresentationContexts() =>
-        DicomPresentationContext.GetScpRolePresentationContextsFromStorageUids(DicomStorageCategory.Image, DicomTransferSyntax.ExplicitVRLittleEndian,
+        new[] { DicomStorageCategory.Image, DicomStorageCategory.StructuredReport, DicomStorageCategory.Document, DicomStorageCategory.PresentationState, DicomStorageCategory.Waveform }
+        .SelectMany(cat => DicomPresentationContext.GetScpRolePresentationContextsFromStorageUids(cat, DicomTransferSyntax.ExplicitVRLittleEndian,
             DicomTransferSyntax.ImplicitVRLittleEndian, DicomTransferSyntax.ExplicitVRBigEndian, DicomTransferSyntax.JPEGLSLossless, DicomTransferSyntax.JPEG2000Lossless,
-            DicomTransferSyntax.JPEGProcess14SV1, DicomTransferSyntax.RLELossless, DicomTransferSyntax.JPEGProcess1, DicomTransferSyntax.JPEG2000Lossy, DicomTransferSyntax.DeflatedExplicitVRLittleEndian);
+            DicomTransferSyntax.JPEGProcess14SV1, DicomTransferSyntax.RLELossless, DicomTransferSyntax.JPEGProcess1, DicomTransferSyntax.JPEG2000Lossy, DicomTransferSyntax.DeflatedExplicitVRLittleEndian));
 
     private static string Wildcard(string? s) => string.IsNullOrWhiteSpace(s) ? "" : s.Trim().Contains('*') ? s.Trim() : s.Trim() + "*";
 

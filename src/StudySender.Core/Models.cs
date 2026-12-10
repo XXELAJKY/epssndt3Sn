@@ -1,7 +1,8 @@
 namespace StudySender.Core;
 
 /// <summary>Druh služby, ku ktorej inštancia patrí.</summary>
-public enum ServiceKind { Epacs = 0, Mdex = 1, T3c = 2 }
+/// <remarks>[ZMENA 0.8.0 AI] Ai = cieľ umelej inteligencie (pevný DICOM uzol, bez zoznamu účastníkov).</remarks>
+public enum ServiceKind { Epacs = 0, Mdex = 1, T3c = 2, Ai = 3 }
 
 /// <summary>Odkiaľ účastník pochádza. Všetko okrem <see cref="List"/> je "ručné" a synchronizácia to nedeaktivuje.</summary>
 public enum Origin { List = 0, Csv = 1, Manual = 2 }

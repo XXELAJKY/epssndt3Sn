@@ -46,7 +46,8 @@ public sealed class JobRunner(ConfigStore config, TransferEngine engine, Func<Jo
         finally { lock (_gate) _running.Remove(job.Id); cts.Dispose(); }
 
         config.UpdateJob(job.Id, outcome.Ok ? "Hotovo" : "Chyba", outcome.Total, outcome.Sent, outcome.Message, true);
-        config.Audit(job.User, outcome.Ok ? "odoslanie" : "odoslanie-chyba", job.InstanceId, $"AE {job.RecipientAe} · {outcome.Message}");
+        var ai = config.InstanceById(job.InstanceId)?.Kind == ServiceKind.Ai;   // [ZMENA 0.8.0 AI] vlastné akcie v denníku
+        config.Audit(job.User, ai ? (outcome.Ok ? "odoslanie-ai" : "odoslanie-ai-chyba") : (outcome.Ok ? "odoslanie" : "odoslanie-chyba"), job.InstanceId, $"AE {job.RecipientAe} · {outcome.Message}");
         if (onFinished is not null) { try { await onFinished(config.Job(job.Id)!, outcome); } catch { /* notifikácia nesmie zhodiť frontu */ } }
     }
 }

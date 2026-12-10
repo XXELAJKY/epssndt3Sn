@@ -5,7 +5,8 @@ sys.path.insert(0,HERE)
 from rows1 import R1
 from rows2 import R2
 from rows3 import R3
-rows=R1+R2+R3
+from rows4 import R4
+rows=R1+R2+R3+R4
 langs=['cs','en','pl','hu','de']
 seen={}
 for r in rows:

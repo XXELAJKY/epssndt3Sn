@@ -113,3 +113,41 @@ tr.ser.sel td{background:#E3F3F6}
 .gp-l{font-size:12px;color:var(--mut)}.gp-b{padding:5px 12px;border-radius:6px;background:#E3F3F6;border:1px solid #9FD3DC;color:#0B5563;font-size:13px}
 .modal.mgrid .acts{padding:12px 20px}.modal.mgrid .acts .dng{margin-right:auto}
 @media (max-width:640px){.modal .cb.g12{grid-template-columns:1fr}.g12>*{grid-column:auto!important}}
+
+/* [ZMENA 0.8.0 AI] tlačidlá cieľov AI, karta cieľa, potvrdenie */
+.svcbtn[data-k=Ai] .dot{background:#1F7A4D}.svcbtn.on[data-k=Ai]{background:#E7F5EE;border-color:#1F7A4D;color:#145C39}
+.aigrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 18px}
+.aiinfo{margin-top:12px;padding:10px 14px;background:#E3F3F6;border-radius:6px;font-size:13px;color:#0B5563}
+.aibox{border:1px solid #9FD3DC;background:#E3F3F6;border-radius:8px;padding:10px 14px;display:flex;flex-direction:column;gap:2px}
+.aistudies{border:1px solid var(--line);border-radius:8px;font-size:13px;max-height:180px;overflow:auto}.aistudies>div{padding:7px 14px;border-top:1px solid var(--line2)}.aistudies>div:first-child{border-top:0}
+.aiwarn{border:1px solid #F0D58A;background:#FFF8E1;border-radius:8px;padding:10px 14px;font-size:13px;line-height:19px;color:#5C4400}
+.okt{color:var(--ok)}
+.tgl{display:inline-flex;align-items:center}
+@media (max-width:760px){.aigrid{grid-template-columns:1fr 1fr}}
+
+/* [ZMENA 0.8.0 NÁHĽAD] ikona oka a okno náhľadu */
+.eyecell{width:44px;text-align:center}
+.eyebtn{width:30px;height:30px;border:1px solid #C9D3DE;border-radius:6px;background:#fff;color:var(--acc);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.eyebtn:hover{background:var(--acc);color:#fff;border-color:var(--acc)}
+.modal:has(.pv){max-width:1180px}
+.pv{display:flex;gap:16px;min-height:520px}
+.pv-left{width:310px;flex:none;display:flex;flex-direction:column;gap:8px;max-height:640px;overflow:auto}
+.pv-lh{display:flex;align-items:center}
+.lnk{font-size:12px;color:var(--acc)}
+.pv-s{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer;background:#fff}
+.pv-s.on{border:2px solid var(--acc);background:#E3F3F6;padding:7px 9px}
+.pv-th{width:56px;height:56px;border-radius:4px;overflow:hidden;flex:none;background:#EEF2F6;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:var(--navy)}
+.pv-th img{width:100%;height:100%;object-fit:cover;background:#0b0f14}
+.pv-sn{font-weight:600;font-size:13px}.pv-sd{font-size:12px;color:#24364A;line-height:16px}
+.pv-view{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.pv-stage{position:relative;background:#0b0f14;border-radius:8px;height:480px;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:crosshair;outline:none}
+.pv-stage:focus-visible{outline:2px solid var(--acc)}
+.pv-img{max-width:100%;max-height:100%;user-select:none;transform-origin:center}
+.pv-ov{position:absolute;top:10px;color:#9fd3dc;font:12px/17px "Cascadia Mono",Consolas,monospace;white-space:pre;pointer-events:none}.pv-ov.l{left:12px}.pv-ov.r{right:12px;text-align:right}
+.pv-bar{display:flex;align-items:center;gap:8px}.pv-rng{flex:1}.pv-pos{width:84px}
+.pv-hint{font-size:12px}
+.pv-pdf{width:100%;height:520px;border:1px solid var(--line);border-radius:8px;background:#5B6B7D}
+.pv-sr{border:1px solid var(--line);border-radius:8px;padding:14px 18px;min-height:480px;max-height:560px;overflow:auto;background:#FBFCFD;font-size:13px}
+.sr-n{line-height:22px}.sr-k{color:var(--mut)}.sr-h{font-weight:700;color:var(--navy)}
+.pv-msg{padding:40px 20px;text-align:center;color:var(--mut);background:#F7F9FB;border-radius:8px}
+@media (max-width:900px){.pv{flex-direction:column}.pv-left{width:100%;max-height:220px}}

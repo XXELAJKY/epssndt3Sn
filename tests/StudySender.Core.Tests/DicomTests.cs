@@ -26,6 +26,15 @@ public sealed class TestPacsScp : DicomService, IDicomServiceProvider, IDicomCFi
 
     public async IAsyncEnumerable<DicomCFindResponse> OnCFindRequestAsync(DicomCFindRequest request)
     {
+        if (request.Level == DicomQueryRetrieveLevel.Image)
+        {
+            var st2 = request.Dataset.GetString(DicomTag.StudyInstanceUID); var se2 = request.Dataset.GetString(DicomTag.SeriesInstanceUID);
+            var n = 0;
+            foreach (var o in Objects.Where(o => o.GetString(DicomTag.StudyInstanceUID) == st2 && o.GetString(DicomTag.SeriesInstanceUID) == se2))
+                yield return new DicomCFindResponse(request, DicomStatus.Pending) { Dataset = new DicomDataset { { DicomTag.SOPInstanceUID, o.GetString(DicomTag.SOPInstanceUID) }, { DicomTag.InstanceNumber, (++n).ToString() } } };
+            yield return new DicomCFindResponse(request, DicomStatus.Success);
+            yield break;
+        }
         if (request.Level == DicomQueryRetrieveLevel.Series)
         {
             var st = request.Dataset.GetString(DicomTag.StudyInstanceUID);
@@ -61,7 +70,9 @@ public sealed class TestPacsScp : DicomService, IDicomServiceProvider, IDicomCFi
     {
         var uid = request.Dataset.GetString(DicomTag.StudyInstanceUID);
         var seriesFilter = request.Dataset.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, "");
-        var items = Objects.Where(o => o.GetString(DicomTag.StudyInstanceUID) == uid && (seriesFilter.Length == 0 || o.GetString(DicomTag.SeriesInstanceUID) == seriesFilter)).ToList();
+        var sopFilter = request.Dataset.GetSingleValueOrDefault(DicomTag.SOPInstanceUID, "");
+        var items = Objects.Where(o => o.GetString(DicomTag.StudyInstanceUID) == uid && (seriesFilter.Length == 0 || o.GetString(DicomTag.SeriesInstanceUID) == seriesFilter)
+            && (sopFilter.Length == 0 || o.GetString(DicomTag.SOPInstanceUID) == sopFilter)).ToList();
         var ok = 0;
         foreach (var item in items)
         {

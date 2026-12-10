@@ -13,10 +13,24 @@ public static class Roles
     public static bool SeesFullJournal(string role) => role is Marketing or Admin;
 }
 
+/// <summary>[ZMENA 0.8.0 AI] Globálne vypínače a oprávnenia podľa rolí pre sekciu AI a náhľad štúdií (konfigurovateľné správcom).</summary>
+public sealed class FeatureSettings
+{
+    public bool AiEnabled { get; set; } = true;
+    public bool PreviewEnabled { get; set; } = true;
+    public Dictionary<string, bool> RoleAi { get; set; } = new() { [Roles.Reception] = true, [Roles.Technician] = true, [Roles.Doctor] = true, [Roles.Marketing] = false, [Roles.Admin] = true };
+    public Dictionary<string, bool> RolePreview { get; set; } = new() { [Roles.Reception] = true, [Roles.Technician] = true, [Roles.Doctor] = true, [Roles.Marketing] = false, [Roles.Admin] = true };
+    public int PreviewConcurrency { get; set; } = 2;
+    public int PreviewMaxImages { get; set; } = 600;
+    public int PreviewCacheMin { get; set; } = 10;
+    public int PreviewCacheMb { get; set; } = 500;
+    public bool PreviewAutoThumbs { get; set; } = true;
+}
+
 public sealed record PacsSource(int Id, string Name, string Host, int Port, string Ae, bool Active);
 public sealed record ServiceInstance(int Id, ServiceKind Kind, string Name, string CallingAe, string? RouterHost, int? RouterPort,
-    AddressMode Mode, string? ListUrl, int ListIntervalMin, bool Active, string TestAe = "");
-public sealed record AppUser(int Id, string Username, string Display, string Role, string Source, bool Active, DateTimeOffset? LastLogin);
+    AddressMode Mode, string? ListUrl, int ListIntervalMin, bool Active, string TestAe = "", int TimeoutSec = 60, bool Confirm = true);
+public sealed record AppUser(int Id, string Username, string Display, string Role, string Source, bool Active, DateTimeOffset? LastLogin, bool? AiPerm = null, bool? PreviewPerm = null);
 public sealed record AccessPair(int PacsId, int InstanceId);
 public sealed record JobRow(long Id, DateTimeOffset Created, string User, int PacsId, int InstanceId, string RecipientAe, string StudyUid,
     string Status, int Total, int Sent, string Message, DateTimeOffset? Finished, IReadOnlyList<string>? Series = null);
@@ -53,6 +67,44 @@ public sealed class ConfigStore
         // [ZMENA 0.6.0 JAZYKY] Jazyk rozhrania sa prideľuje konkrétnemu používateľovi (prázdny = zatiaľ nevybraný).
         if (!_db.Query("PRAGMA table_info(users)", r => r.GetString(1)).Contains("lang"))
             _db.Exec("ALTER TABLE users ADD COLUMN lang TEXT");
+        // [ZMENA 0.8.0 AI] Ciele AI: časový limit a potvrdenie; používateľ: výnimky z oprávnení rolí (NULL = podľa roly).
+        var ic = _db.Query("PRAGMA table_info(instances)", r => r.GetString(1));
+        if (!ic.Contains("timeout_s")) _db.Exec("ALTER TABLE instances ADD COLUMN timeout_s INTEGER NOT NULL DEFAULT 60");
+        if (!ic.Contains("confirm")) _db.Exec("ALTER TABLE instances ADD COLUMN confirm INTEGER NOT NULL DEFAULT 1");
+        var uc = _db.Query("PRAGMA table_info(users)", r => r.GetString(1));
+        if (!uc.Contains("ai_perm")) _db.Exec("ALTER TABLE users ADD COLUMN ai_perm INTEGER");
+        if (!uc.Contains("preview_perm")) _db.Exec("ALTER TABLE users ADD COLUMN preview_perm INTEGER");
+    }
+
+    // ---------- [ZMENA 0.8.0 AI] oprávnenia a vypínače ----------
+
+    public FeatureSettings Features() => GetSetting<FeatureSettings>("features");
+
+    public bool CanAi(AppUser u)
+    {
+        var f = Features();
+        if (!f.AiEnabled || !u.Active) return false;
+        if (u.Role == Roles.Admin) return true;
+        return u.AiPerm ?? f.RoleAi.GetValueOrDefault(u.Role, false);
+    }
+
+    public bool CanPreview(AppUser u)
+    {
+        var f = Features();
+        if (!f.PreviewEnabled || !u.Active) return false;
+        if (u.Role == Roles.Admin) return true;
+        return u.PreviewPerm ?? f.RolePreview.GetValueOrDefault(u.Role, false);
+    }
+
+    public OpResult SaveFeatures(FeatureSettings f)
+    {
+        if (f.PreviewConcurrency is < 1 or > 8) return OpResult.Fail("Súbežné načítania náhľadu musia byť 1–8.");
+        if (f.PreviewMaxImages is < 10 or > 5000) return OpResult.Fail("Maximum obrazov náhľadu musí byť 10–5000.");
+        if (f.PreviewCacheMin is < 1 or > 240) return OpResult.Fail("Cache náhľadu musí byť 1–240 minút.");
+        if (f.PreviewCacheMb is < 50 or > 20000) return OpResult.Fail("Veľkosť cache náhľadu musí byť 50–20000 MB.");
+        foreach (var r in Roles.All) { f.RoleAi.TryAdd(r, false); f.RolePreview.TryAdd(r, false); }
+        SetSetting("features", f);
+        return OpResult.Success("Nastavenia uložené.");
     }
 
     // ---------- nastavenia (JSON) ----------
@@ -101,9 +153,9 @@ public sealed class ConfigStore
 
     private static ServiceInstance ReadInst(SqliteDataReader r) => new(r.GetInt32(0), (ServiceKind)r.GetInt32(1), r.GetString(2), r.GetString(3),
         r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? null : r.GetInt32(5), (AddressMode)r.GetInt32(6),
-        r.IsDBNull(7) ? null : r.GetString(7), r.GetInt32(8), r.GetInt32(9) == 1, r.GetString(10));
+        r.IsDBNull(7) ? null : r.GetString(7), r.GetInt32(8), r.GetInt32(9) == 1, r.GetString(10), r.GetInt32(11), r.GetInt32(12) == 1);
 
-    private const string InstCols = "id,kind,name,router_ae,router_host,router_port,mode,list_url,list_interval,active,test_ae";
+    private const string InstCols = "id,kind,name,router_ae,router_host,router_port,mode,list_url,list_interval,active,test_ae,timeout_s,confirm";
     public List<ServiceInstance> Instances() => _db.Query($"SELECT {InstCols} FROM instances ORDER BY kind,name", ReadInst);
     public ServiceInstance? InstanceById(int id) => _db.One($"SELECT {InstCols} FROM instances WHERE id=$i", ReadInst, ("$i", id));
 
@@ -116,14 +168,23 @@ public sealed class ConfigStore
         if (s.Mode == AddressMode.Fixed && (string.IsNullOrWhiteSpace(s.RouterHost) || s.RouterPort is null))
             return OpResult.Fail("Pri pevnej adrese zadajte IP aj port routera.");
         if (s.ListIntervalMin < 0) return OpResult.Fail("Interval aktualizácie nemôže byť záporný.");
+        if (s.Kind == ServiceKind.Ai)
+        {
+            // [ZMENA 0.8.0 AI] Cieľ AI je pevný DICOM uzol: adresa, port a AE title cieľa sú povinné, zoznam účastníkov sa nepoužíva.
+            if (string.IsNullOrWhiteSpace(s.RouterHost)) return OpResult.Fail("Zadajte adresu cieľa AI (IP alebo názov).");
+            if (s.RouterPort is null) return OpResult.Fail("Zadajte port cieľa AI.");
+            if (string.IsNullOrWhiteSpace(s.TestAe) || !AeRules.IsValid(s.TestAe.Trim())) return OpResult.Fail("AE title cieľa AI je povinný (1–16 znakov ASCII).");
+            if (s.TimeoutSec is < 5 or > 600) return OpResult.Fail("Časový limit musí byť 5–600 sekúnd.");
+            s = s with { Mode = AddressMode.Fixed, ListUrl = null, ListIntervalMin = 0 };
+        }
         var args = new (string, object?)[] { ("$k", (int)s.Kind), ("$n", s.Name.Trim()), ("$ae", s.CallingAe.Trim()), ("$ta", s.TestAe.Trim()), ("$h", string.IsNullOrWhiteSpace(s.RouterHost) ? null : s.RouterHost.Trim()),
-            ("$p", s.RouterPort), ("$m", (int)s.Mode), ("$u", string.IsNullOrWhiteSpace(s.ListUrl) ? null : s.ListUrl.Trim()), ("$iv", s.ListIntervalMin), ("$x", s.Active ? 1 : 0), ("$i", s.Id) };
+            ("$p", s.RouterPort), ("$m", (int)s.Mode), ("$u", string.IsNullOrWhiteSpace(s.ListUrl) ? null : s.ListUrl.Trim()), ("$iv", s.ListIntervalMin), ("$x", s.Active ? 1 : 0), ("$i", s.Id), ("$to", s.TimeoutSec), ("$cf", s.Confirm ? 1 : 0) };
         try
         {
             if (s.Id == 0)
-                _db.Insert("INSERT INTO instances(kind,name,router_ae,test_ae,router_host,router_port,mode,list_url,list_interval,active) VALUES($k,$n,$ae,$ta,$h,$p,$m,$u,$iv,$x)", args);
+                _db.Insert("INSERT INTO instances(kind,name,router_ae,test_ae,router_host,router_port,mode,list_url,list_interval,active,timeout_s,confirm) VALUES($k,$n,$ae,$ta,$h,$p,$m,$u,$iv,$x,$to,$cf)", args);
             else
-                _db.Exec("UPDATE instances SET kind=$k,name=$n,router_ae=$ae,test_ae=$ta,router_host=$h,router_port=$p,mode=$m,list_url=$u,list_interval=$iv,active=$x WHERE id=$i", args);
+                _db.Exec("UPDATE instances SET kind=$k,name=$n,router_ae=$ae,test_ae=$ta,router_host=$h,router_port=$p,mode=$m,list_url=$u,list_interval=$iv,active=$x,timeout_s=$to,confirm=$cf WHERE id=$i", args);
         }
         catch (SqliteException) { return OpResult.Fail("Inštancia s týmto názvom už existuje."); }
         return OpResult.Success("Inštancia uložená.");
@@ -138,9 +199,10 @@ public sealed class ConfigStore
     // ---------- používatelia ----------
 
     private static AppUser ReadUser(SqliteDataReader r) => new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5) == 1,
-        r.IsDBNull(6) ? null : DateTimeOffset.Parse(r.GetString(6), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+        r.IsDBNull(6) ? null : DateTimeOffset.Parse(r.GetString(6), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+        r.IsDBNull(7) ? null : r.GetInt32(7) == 1, r.IsDBNull(8) ? null : r.GetInt32(8) == 1);
 
-    private const string UserCols = "id,username,display,role,source,active,last_login";
+    private const string UserCols = "id,username,display,role,source,active,last_login,ai_perm,preview_perm";
     public List<AppUser> Users() => _db.Query($"SELECT {UserCols} FROM users ORDER BY username", ReadUser);
     public static readonly string[] Languages = ["sk", "cs", "en", "pl", "hu", "de"];
     public string? UserLang(int id) => _db.One("SELECT lang FROM users WHERE id=$i", r => r.IsDBNull(0) ? null : r.GetString(0), ("$i", id));
@@ -170,11 +232,12 @@ public sealed class ConfigStore
         try
         {
             if (u.Id == 0)
-                _db.Insert("INSERT INTO users(username,display,role,source,pw,active) VALUES($u,$d,$r,$s,$p,$a)", ("$u", u.Username.Trim()), ("$d", u.Display.Trim().Length == 0 ? u.Username.Trim() : u.Display.Trim()),
+                _db.Insert("INSERT INTO users(username,display,role,source,pw,active,ai_perm,preview_perm) VALUES($u,$d,$r,$s,$p,$a,$ap,$pp)", ("$ap", u.AiPerm is null ? null : u.AiPerm.Value ? 1 : 0), ("$pp", u.PreviewPerm is null ? null : u.PreviewPerm.Value ? 1 : 0), ("$u", u.Username.Trim()), ("$d", u.Display.Trim().Length == 0 ? u.Username.Trim() : u.Display.Trim()),
                     ("$r", u.Role), ("$s", u.Source), ("$p", string.IsNullOrEmpty(newPassword) ? null : PasswordHasher.Hash(newPassword)), ("$a", u.Active ? 1 : 0));
             else
             {
-                _db.Exec("UPDATE users SET display=$d,role=$r,active=$a WHERE id=$i", ("$d", u.Display.Trim()), ("$r", u.Role), ("$a", u.Active ? 1 : 0), ("$i", u.Id));
+                _db.Exec("UPDATE users SET display=$d,role=$r,active=$a,ai_perm=$ap,preview_perm=$pp WHERE id=$i", ("$d", u.Display.Trim()), ("$r", u.Role), ("$a", u.Active ? 1 : 0), ("$i", u.Id),
+                    ("$ap", u.AiPerm is null ? null : u.AiPerm.Value ? 1 : 0), ("$pp", u.PreviewPerm is null ? null : u.PreviewPerm.Value ? 1 : 0));
                 if (!string.IsNullOrEmpty(newPassword)) _db.Exec("UPDATE users SET pw=$p WHERE id=$i", ("$p", PasswordHasher.Hash(newPassword)), ("$i", u.Id));
             }
         }
@@ -237,8 +300,17 @@ public sealed class ConfigStore
             _db.Exec("INSERT OR IGNORE INTO access(user_id,pacs_id,instance_id) VALUES($u,$p,$i)", ("$u", userId), ("$p", p.PacsId), ("$i", p.InstanceId));
     }
 
+    /// <summary>[ZMENA 0.8.0 AI] Prístup k cieľu AI: oprávnenie „Odoslať do AI“ (rola/výnimka) + pridelená dvojica PACS × cieľ.</summary>
+    public bool HasAiAccess(AppUser u, int pacsId, int instanceId) =>
+        CanAi(u) && InstanceById(instanceId) is { Kind: ServiceKind.Ai, Active: true } && HasPair(u, pacsId, instanceId);
+
+    private bool HasPair(AppUser u, int pacsId, int instanceId) => u.Role == Roles.Admin
+        ? _db.Scalar("SELECT COUNT(*) FROM pacs p, instances i WHERE p.id=$p AND i.id=$i AND p.active=1 AND i.active=1", ("$p", pacsId), ("$i", instanceId)) > 0
+        : _db.Scalar("SELECT COUNT(*) FROM access a JOIN pacs p ON p.id=a.pacs_id JOIN instances i ON i.id=a.instance_id WHERE a.user_id=$u AND a.pacs_id=$p AND a.instance_id=$i AND p.active=1 AND i.active=1",
+            ("$u", u.Id), ("$p", pacsId), ("$i", instanceId)) > 0;
+
     public bool HasAccess(AppUser u, int pacsId, int instanceId) =>
-        u.Active && Roles.CanSend(u.Role) && (u.Role == Roles.Admin
+        u.Active && Roles.CanSend(u.Role) && InstanceById(instanceId) is { Kind: not ServiceKind.Ai } && (u.Role == Roles.Admin
         ? _db.Scalar("SELECT COUNT(*) FROM pacs p, instances i WHERE p.id=$p AND i.id=$i AND p.active=1 AND i.active=1", ("$p", pacsId), ("$i", instanceId)) > 0
         :
         _db.Scalar("SELECT COUNT(*) FROM access a JOIN pacs p ON p.id=a.pacs_id JOIN instances i ON i.id=a.instance_id WHERE a.user_id=$u AND a.pacs_id=$p AND a.instance_id=$i AND p.active=1 AND i.active=1",

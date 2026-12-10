@@ -59,6 +59,7 @@ builder.Services.AddSingleton(sp => new SetupGate(paths, config, sp.GetRequiredS
 builder.Services.AddSingleton(sp => new ParticipantService(sp.GetRequiredService<ParticipantStore>()));
 builder.Services.AddSingleton(sp => new Notifier(sp.GetRequiredService<ConfigStore>(), trust, sp.GetRequiredService<SecretBox>().Unprotect));
 builder.Services.AddSingleton<TransferEngine>();
+builder.Services.AddSingleton<StudySender.Core.Preview.PreviewService>();   // [ZMENA 0.8.0 NÁHĽAD]
 builder.Services.AddSingleton<AppCore>(sp =>
 {
     var core = default(AppCore);
@@ -127,6 +128,7 @@ var core = app.Services.GetRequiredService<AppCore>();
 var startLog = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Štart");
 startLog.LogInformation("Služba sa spúšťa. Port {Port}, HTTPS: {Https}, dáta: {Data}", port, certHolder.Current is not null ? "áno" : "NIE", dataDir);
 app.Services.GetRequiredService<SetupGate>().Prepare();
+app.Services.GetRequiredService<StudySender.Core.Preview.PreviewService>().Purge();   // [ZMENA 0.8.0 NÁHĽAD] zvyšky náhľadov z predchádzajúceho behu
 
 // Pravidlo firewallu vždy zodpovedá aktuálnemu portu (po zmene portu aj po aktualizácii).
 var srv = config.GetSetting<ServerSettings>("server");
@@ -147,7 +149,7 @@ app.Use(async (ctx, next) =>
 {
     var h = ctx.Response.Headers;
     h["X-Content-Type-Options"] = "nosniff"; h["X-Frame-Options"] = "DENY"; h["Referrer-Policy"] = "no-referrer";
-    h["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
+    h["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'";
     if (ctx.Request.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Headers["X-Requested-With"] != "StudySender")
     { ctx.Response.StatusCode = 400; await ctx.Response.WriteAsJsonAsync(new { chyba = "Neplatná požiadavka." }); return; }
     await next();
