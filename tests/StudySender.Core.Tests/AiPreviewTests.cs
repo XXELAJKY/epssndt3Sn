@@ -20,7 +20,7 @@ public class AiPreviewTests : IDisposable
     public void Dispose() { try { Directory.Delete(_tmp, true); } catch { } }
     private static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 
-    private static ServiceInstance Ai(string name = "AI cieľ 1", string host = "10.0.5.40", int port = 104, string ae = "AI1", bool active = true) =>
+    private static ServiceInstance Ai(string name = "AI cieľ 1", string host = "192.0.2.40", int port = 104, string ae = "AI1", bool active = true) =>
         new(0, ServiceKind.Ai, name, "", host, port, AddressMode.Fixed, null, 0, active, ae, 60, true);
 
     [Fact]
